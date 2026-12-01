@@ -97,7 +97,7 @@ interval:
                 lv_obj_set_style_text_color(id(home_wifi_icon), lv_color_hex(0xFFFFFF), 0);
 
             # ---------- 首页电池：图标 + 线性电量百分比 ----------
-            #   算法与 HomePortalHA 一致：3.3V=0% / 4.0V=90% 线性，钳位 3..100
+            #   算法与 HA Home Portal 一致：3.3V=0% / 4.0V=90% 线性，钳位 3..100
             #   图标分色：>=4.0V 绿高 / >=3.5V 白中 / >=3.3V 黄低 / 更低 红
             #   位置：WIFI — 电池图标 — 百分比（贴右缘 12px），按位数动态重排
             - lambda: |-

@@ -48,7 +48,7 @@ lvgl:
             text: "07:59"
             text_font: hsr_font_medium
             text_color: 0xFFFFFF
-        # 顶栏右侧：WIFI — 电池图标 — 电量百分比（位置与 HomePortalHA 一致，贴右缘 12px）
+        # 顶栏右侧：WIFI — 电池图标 — 电量百分比（位置与 HA Home Portal 一致，贴右缘 12px）
         #   运行时按百分比位数动态重排 x（见 ui_common 电池刷新）
         #   电池图标按字形右侧空白补偿 +4px，使图标墨迹与数字间留 2px
         - label:

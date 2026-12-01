@@ -12,15 +12,15 @@
 不是开发板套壳——屏幕、触摸、功放、语音模块、电源全部按需选型自己接线，
 所有引脚、初始化序列、分压参数与踩坑都写在这份仓库里。
 
-> 界面架构参考 [Home Portal HA](https://github.com/lambilly/HA-Home-Portal)（微雪成品板方案），
-> 本项目的硬件设计、屏幕驱动、语音链路与电源方案均为重做，差异见 [下文](#与-home-portal-ha-的关系)。
+> 界面架构参考 [HA Home Portal](https://github.com/lambilly/HA-Home-Portal)（微雪成品板方案），
+> 本项目的硬件设计、屏幕驱动、语音链路与电源方案均为重做，差异见 [下文](#与-ha-home-portal-的关系)。
 
 ---
 
 ## 目录
 
 - [特性](#特性)
-- [与 Home Portal HA 的关系](#与-home-portal-ha-的关系)
+- [与 HA Home Portal 的关系](#与-ha-home-portal-的关系)
 - [系统架构](#系统架构)
 - [硬件](#硬件)
 - [快速开始](#快速开始)
@@ -43,7 +43,7 @@
 | | |
 |---|---|
 | **常亮常驻** | 锂电池 + IP5407 充放一体，拔线可用；背光 PWM 调光，支持熄屏与触摸唤醒 |
-| **多页交互** | 15 个 LVGL 页面：2×3 六宫格首页 → 二级功能页 → 三级设备详情，页间无卡顿切换 |
+| **多页交互** | 14 个在用 LVGL 页面（另 1 个环境页预留）：2×3 六宫格首页 → 二级功能页 → 三级设备详情，页间无卡顿切换 |
 | **双通道控制** | 局域网 Native API（低延迟）+ MQTT（出门在外可用），断网不影响本地触控 |
 | **离线语音** | 天问 ASR-PRO 本地识别，唤醒词与指令词不出模块，识别结果经 UART 进屏再上行 HA |
 | **通知中心** | 8 槽环形缓冲，逐条翻看才消未读，UTF-8 安全截断，不切半个汉字 |
@@ -53,11 +53,11 @@
 
 ---
 
-## 与 Home Portal HA 的关系
+## 与 HA Home Portal 的关系
 
 两者面向同一件事——把一块小屏挂在墙上当全屋简控入口——但实现路线完全不同：
 
-| 维度 | Home Portal HA | 本项目（HA Smart Remote） |
+| 维度 | HA Home Portal | 本项目（HA Smart Remote） |
 |---|---|---|
 | 硬件形态 | 微雪（Waveshare）ESP32-S3 显示开发板，屏 / 触摸 / 电源一体，开箱即用 | **自组模块**：ESP32-S3 N16R8 核心板 + ST7796S 屏 + FT6336U 触摸 + MAX98357A 功放 + 天问 ASR-PRO + IP5407 电源，逐件选型、可单独换件 |
 | 屏幕驱动 | 板载屏配厂商现成驱动 | **ST7796S SPI 屏**，320×480 竖装经 `rotation: 270` 横用；40MHz SPI、手写 20 条初始化序列、GPIO15 背光 PWM、`invert_colors` 与 `color_order` 按实际屏批次调校 |
@@ -88,7 +88,7 @@
                     ┌──────────────────────────────┐
                     │  ESP32-S3 N16R8              │
                     │  ESPHome + LVGL 9            │
-                    │  ├ 15 个页面 / 状态签名闸门   │
+                    │  ├ 14 个页面 / 状态签名闸门   │
                     │  ├ 8 槽通知环形缓冲           │
                     │  └ 1s 巡检（时钟/电池/熄屏）  │
                     └──┬────────┬────────┬─────────┘
@@ -107,7 +107,7 @@
 | 入口 | `ha-smart-remote.yaml` | substitutions、packages 组装、MQTT 通道、globals、脚本、传感器 |
 | 硬件 | `board/hardware.yaml` | ESP32 / PSRAM / SPI / I2C / 显示 / 触摸 / 音频 / LVGL 全局 |
 | 语音 | 主配置 `uart` + `asr_*` | 串口按行收指令、唤醒点屏、切页、转发 |
-| UI | `ui_ha_smart_remote/page_*.yaml` | 15 个页面；`ui_common.yaml` 承担 1s 巡检 |
+| UI | `ui_ha_smart_remote/page_*.yaml` | 14 个在用页面（+1 预留）；`ui_common.yaml` 承担 1s 巡检 |
 | 数据 | `include/*.h` | 通知环形缓冲、全量中文字形码表 |
 | HA 侧 | `ha/*.yaml` | 数据帧推送、控制桥、通知桥、在线监测、场景、TTS、手机卡片 |
 
@@ -294,19 +294,20 @@ homeassistant:
 ## UI 与交互
 
 ```
-首页 dashboard（2×3 六宫格，480×320）
-├── 概览 overview ── 四键二级菜单（家居 / 网络 / 系统 / 通知）
-│                   ├── info      家庭状态总览（成员 / 车辆 / 设备 / 能耗）
-│                   ├── network   网络 · NAS · 路由器 · 风扇
-│                   ├── system    系统参数 · 亮度 · 语音播报
-│                   └── notify    8 槽通知中心（上一条 / 下一条）
-├── 快捷 scene     场景卡片（回家 / 离家 / 睡眠 / 观影…）
-├── 音乐 music     播放控制 + 音量 + 播报
-├── 空调 climate   → climate_detail ×4
-├── 灯光 light     → light_detail ×6
-├── 窗帘 curtain   → curtain_detail ×6
-└── 环境 env       温湿度 / PM2.5 / 能耗
+首页 home_page（2×3 六宫格，480×320）
+├── 概览 overview_page ── 四键二级菜单
+│                   ├── 家居 dashboard_page   家庭状态总览（成员 / 车辆 / 设备 / 能耗，文件 page_info.yaml）
+│                   ├── 网络 network_page     网络 · NAS · 路由器 · 风扇
+│                   ├── 系统 system_page      系统参数 · 亮度 · 语音播报
+│                   └── 通知 notify_page      8 槽通知中心（上一条 / 下一条）
+├── 快捷 scene_page    场景卡片（回家 / 离家 / 睡眠 / 观影…）
+├── 音乐 music_page    播放控制 + 音量 + 播报
+├── 空调 climate_page  → climate_detail_page ×4
+├── 灯光 light_page    → light_detail_page ×6
+└── 窗帘 curtain_page  → curtain_detail_page ×6
 ```
+
+> `page_env.yaml`（温湿度 / PM2.5 / 能耗）页面已实现但当前**未挂入口**，需要时可从概览或首页加一个按键接入。
 
 ### 设计规范
 
@@ -410,8 +411,9 @@ ui_ha_smart_remote/
   ui_common.yaml          1s 巡检：时钟 / 天气 / 电池 / 音量 / 高亮 / 熄屏 / 无操作归位
   page_home.yaml          首页六宫格 + 顶栏
   page_overview.yaml      概览四键
-  page_scene|music|light|curtain|climate|env.yaml    二级功能页（含详情页）
-  page_info|network|system|notify.yaml               信息类页面
+  page_scene|music|light|curtain|climate.yaml        二级功能页（含详情页）
+  page_env.yaml                                      环境页（已实现，暂未挂入口）
+  page_info|network|system|notify.yaml               信息类页面（page_info 内为 dashboard_page）
 include/
   hsr_notify_store.h      8 槽通知环形缓冲
   hsr_charset.h           全量中文字形码表
@@ -535,7 +537,7 @@ SLOT 表实体没替换或实体名拼错。占位符 `light.lg00` 在真实 HA 
 
 ## 致谢与许可
 
-- 界面架构与交互思路参考 [Home Portal HA](https://github.com/lambilly/HA-Home-Portal)，致谢原作者
+- 界面架构与交互思路参考 [HA Home Portal](https://github.com/lambilly/HA-Home-Portal)，致谢原作者
 - 字库与图标依赖 [LVGL](https://lvgl.io/) 与 [Material Design Icons](https://pictogrammers.com/library/mdi/)
 - 串口按行读取组件：[ESPHome-UART-Read-Line-Sensor](https://github.com/MexHigh/ESPHome-UART-Read-Line-Sensor)
 - 语音模块：天问 ASR-PRO
