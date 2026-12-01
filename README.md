@@ -144,7 +144,7 @@ ha/                       HA 侧 packages + 占位符说明
 docs/                     架构说明、MQTT 接口
 hardware/                 接线图、焊接指南、ASR 方案、屏幕规格
 case/                     3D 外壳（STL / 生成脚本 / 设计笔记）
-sounds/                   提示音 wav（含候选样本 trial/）
+sounds/                   提示音 wav（开机 / 通知 / 告警）
 nr_flows/                 Node-RED 语音反馈流程
 tools/                    脱密检查、id/页面校验、实体回填
 ```
