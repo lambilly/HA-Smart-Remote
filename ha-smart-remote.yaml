@@ -1005,19 +1005,8 @@ globals:
     type: float
     restore_value: false
     initial_value: 'NAN'
-  # 信息页卡片配色（默认石墨色；8 档可选，由 HA 下拉实体下发）
-  - id: hsr_bg_dash
-    type: uint32_t
-    restore_value: true
-    initial_value: '0x1E1E1E'
-  - id: hsr_bg_net
-    type: uint32_t
-    restore_value: true
-    initial_value: '0x1E1E1E'
-  - id: hsr_bg_sys
-    type: uint32_t
-    restore_value: true
-    initial_value: '0x1E1E1E'
+  # （信息页 8 档可配置色已移除：HA 侧无下发实体，是死功能；
+  #   三页卡片/底色现固定与其他页一致，见 hsr_apply_bg）
   - id: hsr_family_home
     type: float
     restore_value: false
@@ -1445,8 +1434,8 @@ script:
           then:
             - script.execute: sleep_screen
 
-  # 信息页背景色：按 page 参数把画面底色/卡片底色刷成当前配色
-  #   page: 0=家居 1=网络 2=系统
+  # 信息页背景色：页面底与卡片底固定，与其他页统一
+  #   page: 0=家居 1=网络 2=系统（返回箭头按钮不参与刷新）
   - id: hsr_apply_bg
     mode: restart
     parameters:
@@ -1458,16 +1447,8 @@ script:
                         : ((page == 1) ? id(network_page)->obj
                         : id(system_page)->obj);
           if (scr == nullptr) return;
-          uint32_t c = (page == 0) ? id(hsr_bg_dash)
-                     : ((page == 1) ? id(hsr_bg_net) : id(hsr_bg_sys));
-          // 通道钳制 0xFE，防纯白误填
-          uint32_t r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
-          if (r > 0xFE) r = 0xFE;
-          if (g > 0xFE) g = 0xFE;
-          if (b > 0xFE) b = 0xFE;
-          const uint32_t card = (r << 16) | (g << 8) | b;
-          const uint32_t gap  = ((r/2) << 16) | ((g/2) << 8) | (b/2);
-          lv_obj_set_style_bg_color(scr, lv_color_hex(gap), 0);
+          // 固定与其他页一致：页面底 0x0A0F18 / 卡片 0x16345C
+          lv_obj_set_style_bg_color(scr, lv_color_hex(0x0A0F18), 0);
           // 返回箭头按钮保持固定蓝底，不随配色刷新
           lv_obj_t* backs[] = { id(hsr_back_dash),
                                 id(hsr_back_net),
@@ -1479,7 +1460,7 @@ script:
             bool is_back = false;
             for (lv_obj_t* b : backs) if (ch == b) { is_back = true; break; }
             if (is_back) continue;
-            lv_obj_set_style_bg_color(ch, lv_color_hex(card), 0);
+            lv_obj_set_style_bg_color(ch, lv_color_hex(0x16345C), 0);
           }
 
   # 统一的上行控制请求出口：UI 按钮只需传 entity / service / data
