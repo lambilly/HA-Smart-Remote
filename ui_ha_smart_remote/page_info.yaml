@@ -33,7 +33,7 @@ lvgl:
             y: 45
             width: 470
             height: 50
-            bg_color: 0x1E1E1E
+            bg_color: 0x16345C
             border_width: 1
             outline_width: 0
             radius: 10
@@ -92,7 +92,7 @@ lvgl:
             y: 101
             width: 105
             height: 41
-            bg_color: 0x1E1E1E
+            bg_color: 0x16345C
             border_width: 1
             outline_width: 0
             radius: 10
@@ -119,7 +119,7 @@ lvgl:
             y: 101
             width: 105
             height: 41
-            bg_color: 0x1E1E1E
+            bg_color: 0x16345C
             border_width: 1
             outline_width: 0
             radius: 10
@@ -146,7 +146,7 @@ lvgl:
             y: 101
             width: 105
             height: 41
-            bg_color: 0x1E1E1E
+            bg_color: 0x16345C
             border_width: 1
             outline_width: 0
             radius: 10
@@ -173,7 +173,7 @@ lvgl:
             y: 101
             width: 105
             height: 41
-            bg_color: 0x1E1E1E
+            bg_color: 0x16345C
             border_width: 1
             outline_width: 0
             radius: 10
@@ -202,7 +202,7 @@ lvgl:
             y: 150
             width: 233
             height: 49
-            bg_color: 0x1E1E1E
+            bg_color: 0x16345C
             border_width: 1
             outline_width: 0
             radius: 10
@@ -232,7 +232,7 @@ lvgl:
             y: 150
             width: 234
             height: 49
-            bg_color: 0x1E1E1E
+            bg_color: 0x16345C
             border_width: 1
             outline_width: 0
             radius: 10
@@ -283,7 +283,7 @@ lvgl:
             y: 207
             width: 154
             height: 101
-            bg_color: 0x1E1E1E
+            bg_color: 0x16345C
             border_width: 1
             outline_width: 0
             radius: 10
@@ -395,7 +395,7 @@ lvgl:
             y: 207
             width: 154
             height: 101
-            bg_color: 0x1E1E1E
+            bg_color: 0x16345C
             border_width: 1
             outline_width: 0
             radius: 10
@@ -509,7 +509,7 @@ lvgl:
             y: 207
             width: 156
             height: 49
-            bg_color: 0x1E1E1E
+            bg_color: 0x16345C
             border_width: 1
             outline_width: 0
             radius: 10
@@ -549,7 +549,7 @@ lvgl:
             y: 259
             width: 156
             height: 49
-            bg_color: 0x1E1E1E
+            bg_color: 0x16345C
             border_width: 1
             outline_width: 0
             radius: 10

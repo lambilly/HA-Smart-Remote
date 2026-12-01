@@ -81,7 +81,7 @@ lvgl:
                   align: center
                   text: "通知"
                   text_font: hsr_font_medium
-                  text_color: 0xFFA726
+                  text_color: 0xFFFFFF
               - label:
                   id: notify_count_label
                   align: right_mid

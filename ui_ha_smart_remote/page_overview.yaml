@@ -41,7 +41,7 @@ lvgl:
                   align: center
                   text: "\U000F0141"
                   text_font: mdi_icons_36
-                  text_color: 0x4FD8FA
+                  text_color: 0xFFD54F
         - label:
             id: overview_title
             align: top_left
@@ -49,7 +49,7 @@ lvgl:
             y: 14
             text: "概览"
             text_font: hsr_font_medium
-            text_color: 0x59D98B
+            text_color: 0xFFD54F
         - label:
             id: overview_datetime
             align: top_mid
