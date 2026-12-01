@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-HA Monitor Display 外壳 v5 生成器（2026-11-04 晚，回货第二批反馈）
-在 v4（螺丝柱前删后加长 / Type-C 下移 7.0 / 孔距 15.78 / 喇叭口）基础上追加：
+HA Smart Remote 外壳生成器（v2 当前版；脚本名沿用 build_v5）
+以 v1（已打印回货版）两份 STL 为几何源，在其上做以下修正：
 
 ① 旧 Type-C 固定孔删除：真位置 x=±8.0（v4 误记 ±5.7，回填落空）→ 补填 ⌀2.54
 ② 屏幕窗口沿口加厚：原沿口 45° 内倾羽状斜边（高仅 0.8mm，悬挑打印缺口）
@@ -15,7 +15,10 @@ HA Monitor Display 外壳 v5 生成器（2026-11-04 晚，回货第二批反馈�
    → 旋入后咬合前壳角台底孔 3.65mm（v4 的 12.15 只够 0.2mm，故原要求换 M2×14）
 
 输出：02_v2_fixes/rear_v2.stl + front_v2.stl（打印批次编号：已打印回货= v1，本版 = v2）
-      + 剖面对比图
+
+★ 几何源件（v1 的 rear_v1.stl / front_v1.stl）体积较大，未随仓库提供。
+   复跑时把两份 STL 放进 02_v1_fixes/，或用环境变量指向存放目录：
+     HSR_CASE_SRC=/path/to/v1 python scripts/build_v5.py
 运行：cd case && python scripts/build_v5.py
 """
 import os
@@ -29,7 +32,16 @@ from trimesh.creation import extrude_polygon, cylinder
 np.seterr(all='ignore')
 CASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.chdir(CASE)
-SRC_REAR, SRC_FRONT = '02_v1_fixes/rear_v1.stl', '02_v1_fixes/front_v1.stl'
+SRC_DIR = os.environ.get('HSR_CASE_SRC', '02_v1_fixes')
+SRC_REAR = os.path.join(SRC_DIR, 'rear_v1.stl')
+SRC_FRONT = os.path.join(SRC_DIR, 'front_v1.stl')
+for _src in (SRC_REAR, SRC_FRONT):
+    if not os.path.exists(_src):
+        raise SystemExit(
+            '缺少几何源件：%s\n'
+            '本脚本以 v1（已打印回货版）为输入生成 v2，v1 的 STL 未随仓库提供。\n'
+            '把 rear_v1.stl / front_v1.stl 放进 02_v1_fixes/，\n'
+            '或设置 HSR_CASE_SRC=<目录> 指向它们。' % _src)
 OUT = '02_v2_fixes'
 os.makedirs(OUT, exist_ok=True)
 ENG = 'manifold'

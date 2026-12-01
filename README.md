@@ -39,9 +39,8 @@ UI 架构（六宫格 + 二级菜单）与交互逻辑沿用 **Home Portal HA** 
 
 对扣式，60.1 × 102.6 × 33.0 mm，M2×9.5 自攻四角固定：
 
-- **当前版 v2**：[`case/02_v2_fixes/`](case/02_v2_fixes/)（front/rear STL，含窗口沿口加厚、Type-C 孔位修正、ESP32-S3 天线让位槽）
-- 下单副本：`case/print_order/`；版本对比图：`case/previews/`
-- 生成器与建模脚本：`case/scripts/build_v5.py`、`preview_v5.py`（Python + trimesh/shapely）
+- **当前版 v2**：[`case/02_v2_fixes/`](case/02_v2_fixes/)（front/rear STL + 三张剖面图：天线让位槽 / 窗口沿口 / 螺丝通道）。下单直接用这两份 STL
+- 生成器：`case/scripts/build_v5.py`（Python + trimesh/shapely，以 v1 两份 STL 为几何源；源件体积较大未随仓库提供，见脚本头注释）
 - 设计参数、版本演进、改壳约束与工艺建议（MJF PA12）：[`case/NOTES.md`](case/NOTES.md)
 
 ## 快速开始
