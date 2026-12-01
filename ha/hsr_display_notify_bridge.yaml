@@ -1,0 +1,55 @@
+# ==========================================================
+# HA Smart Remote — 通知桥
+#   屏订阅 esphome/ha-smart-remote/cmd/notify（QoS1，不 retain）
+#   提供三条入口：
+#     1) notify.hsr_screen —— 标准 notify 服务，message 直接发（最省事）
+#     2) script.hsr_notify_to_screen(title, message) —— 带标题，其他自动化直接调用
+#     3) 触发 hsr_notify / hsr_screen_notify 事件（event_data 里带 title / message）
+#   载荷用 to_json 生成，避免引号/换行转义把 JSON 弄坏；也兼容纯文本正文
+# ==========================================================
+
+notify:
+  - name: hsr_screen
+    platform: mqtt
+    topic: esphome/ha-smart-remote/cmd/notify
+
+script:
+  hsr_notify_to_screen:
+    alias: "HSR: 发送通知到屏幕"
+    description: "把一条标题 + 正文推送到全屋简控屏通知页"
+    fields:
+      title:
+        description: "通知标题"
+        example: "门铃"
+      message:
+        description: "通知正文（支持换行，屏端会折行显示）"
+        example: "有人按门铃"
+    sequence:
+      - action: mqtt.publish
+        data:
+          topic: esphome/ha-smart-remote/cmd/notify
+          qos: 1
+          retain: false
+          payload: >-
+            {{ {"title": title | default('通知'),
+                "message": message | default(''),
+                "ts": now() | as_timestamp | int} | to_json }}
+
+automation:
+  - id: hsr_notify_event_bridge
+    alias: "HSR: 转发 hsr_notify 事件到屏幕"
+    description: >-
+      在任意自动化里用 action: event / event_type: hsr_notify
+      （或 hsr_screen_notify）/ event_data: {title: ..., message: ...} 即可转发
+    mode: queued
+    max: 10
+    triggers:
+      - trigger: event
+        event_type: hsr_notify
+      - trigger: event
+        event_type: hsr_screen_notify
+    actions:
+      - action: script.hsr_notify_to_screen
+        data:
+          title: "{{ trigger.event.data.title | default('通知') }}"
+          message: "{{ trigger.event.data.message | default('') }}"

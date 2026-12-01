@@ -1,0 +1,153 @@
+# ==========================================================
+# HA Smart Remote — 屏幕上行控制桥（新增）
+#   屏上按钮发 esphome/ha-smart-remote/state/set
+#     载荷 {"entity":"...","service":"light/turn_on","data":{...}}
+#   本包订阅后做双层白名单校验再调用 HA 服务：
+#     · 服务白名单：只允许下列服务，避免把 HA 服务接口整体暴露到 MQTT
+#     · 实体白名单：只允许下列实体，避免任意控制全屋设备
+#   执行结果不需要单独回执：下一帧（5s）数据帧会自然回灌到屏上状态文字
+#
+#   ★ 部署前把 allowed_entities 改成你 HA 里真实的 entity_id
+#     （与 ui_ha_smart_remote/ 各页按钮写的 entity 保持一致）
+# ==========================================================
+
+automation:
+  - id: hsr_control_bridge
+    alias: "HSR: 屏幕控制请求桥接"
+    description: "订阅 state/set，服务与实体双重白名单校验后调用 HA 服务"
+    mode: queued
+    max: 20
+    triggers:
+      - trigger: mqtt
+        topic: esphome/ha-smart-remote/state/set
+    variables:
+      req: "{{ trigger.payload_json | default({}, true) }}"
+      # 屏端为省流量用 light/toggle 这种斜杠写法，HA 服务名要用点分
+      svc: "{{ (req.service | default('')) | replace('/', '.') }}"
+      ent: "{{ req.entity | default('') }}"
+      dat: "{{ req.data | default({}, true) }}"
+      allowed_services:
+        - script.turn_on
+        - scene.turn_on
+        - light.turn_on
+        - light.turn_off
+        - light.toggle
+        - cover.open_cover
+        - cover.close_cover
+        - cover.stop_cover
+        - cover.set_cover_position
+        - climate.turn_on
+        - climate.turn_off
+        - climate.set_temperature
+        - climate.set_hvac_mode
+        - climate.set_fan_mode
+        - media_player.turn_on
+        - media_player.media_play_pause
+        - media_player.media_previous_track
+        - media_player.media_next_track
+        - media_player.volume_set
+        - switch.turn_on
+        - switch.turn_off
+        - switch.toggle
+        - button.press
+      allowed_entities:
+        # 只开一盏灯脚本
+        - script.hsr_light_on_one
+        - script.hsr_media_cmd
+        # 场景四卡（与中控右列同款）
+        - script.hsr_scene_away
+        - script.hsr_scene_rest
+        - script.hsr_scene_voice
+        - script.hsr_scene_motion
+        # 场景页新增两键（与中控右侧边栏同源）：电视开关 / 窗帘自动
+        - switch.tv_power
+        - switch.curtain_auto
+        # 场景（hsr_scenes.yaml 中真实定义）
+        - scene.hsr_hui_jia
+        - scene.hsr_li_jia
+        - scene.hsr_hui_ke
+        - scene.hsr_shui_mian
+        # 灯光 6 区 + 全屋组（二级页）
+        - light.livingroom_main
+        - light.dining_main
+        - light.master_main
+        - light.guest_main
+        - light.study_main
+        - light.balcony_main
+        - light.all_lights_group
+        # 灯光 24 盏单灯（三级页，与 page_light.yaml E[] 表一一对应）
+        - light.lg00
+        - light.lg01
+        - light.lg02
+        - light.lg03
+        - light.lg04
+        - light.lg05
+        - light.lg06
+        - light.lg07
+        - light.lg08
+        - light.lg09
+        - light.lg10
+        - light.lg11
+        - light.lg12
+        - light.lg13
+        - light.lg14
+        - light.lg15
+        - light.lg16
+        - light.lg17
+        - light.lg18
+        - light.lg19
+        - light.lg20
+        - light.lg21
+        - light.lg22
+        - light.lg23
+        # 阳台晾衣架（cover 三动作：上升/下降/暂停）
+        #   xiaomi_home 视图（能力被砍，仅作固件下发意图的入口）
+        - cover.airer_01
+        #   xiaomi_miot 视图（同一台 mrbond.airer.m33a，带 cover.airer.motor_control，支持 open/close/stop）
+        - cover.airer_02
+        # 窗帘 6 个 + 全屋组
+        - cover.curtain_01
+        - cover.curtain_02
+        - cover.curtain_04
+        - cover.curtain_03
+        - cover.guest_curtain
+        - cover.study_curtain
+        - cover.all_curtains_group
+        # 空调 4 台
+        - climate.ac_01
+        - climate.ac_02
+        - climate.ac_03
+        - climate.ac_04
+        # 音乐
+        - media_player.tv_speaker
+    actions:
+      - choose:
+          # ---------- 设备能力适配（固件只发语义意图，这里落到真正可用的服务） ----------
+          # 晾衣架：xiaomi_home 的 cover 只暴露了精简能力，open/close/stop 全部报
+          #   "does not support action cover.*"。改投同机的 miot 视图实体（带 motor_control）。
+          - conditions:
+              - condition: template
+                value_template: >-
+                  {{ ent in ['cover.airer_01',
+                             'cover.airer_02']
+                     and svc in ['cover.open_cover', 'cover.close_cover', 'cover.stop_cover'] }}
+            sequence:
+              - action: "{{ svc }}"
+                target:
+                  entity_id: cover.airer_02
+                continue_on_error: true
+          # ---------- 通用通道：服务 + 实体双重白名单 ----------
+          - conditions:
+              - condition: template
+                value_template: "{{ svc in allowed_services and ent in allowed_entities }}"
+            sequence:
+              - action: "{{ svc }}"
+                target:
+                  entity_id: "{{ ent }}"
+                data: "{{ dat }}"
+        default:
+          - action: system_log.write
+            data:
+              level: warning
+              message: >-
+                HSR 控制请求被白名单拒绝: service={{ svc }} entity={{ ent }}

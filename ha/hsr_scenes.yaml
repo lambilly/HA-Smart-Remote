@@ -1,0 +1,28 @@
+# ==========================================================
+# HA Smart Remote — 屏幕四场景（HA 原生 scene 配置）
+#   部署到 HA 的 W:/scenes.yaml（configuration.yaml: scene: !include scenes.yaml）
+#   ★ 必须放在 scenes.yaml，不能放 packages/ 里的独立 yaml：
+#     主配置已声明 scene:，package 里的 scene: 会被覆盖 → 实体不创建 → 按钮无反应
+#   entity_id 由 name 生成：hsr_hui_jia → scene.hsr_hui_jia（用 ASCII 名，避免中文名生成出 scene.hsr_回家 对不上按钮）
+#   所有灯/窗帘实体均已核对存在于 HA entity_registry
+# ==========================================================
+- name: "hsr_hui_jia"
+  entities:
+    light.livingroom_main: "on"
+    light.dining_main: "on"
+    cover.all_curtains_group: "open"
+
+- name: "hsr_li_jia"
+  entities:
+    light.all_lights_group: "off"
+    cover.all_curtains_group: "close"
+
+- name: "hsr_hui_ke"
+  entities:
+    light.livingroom_main: "on"
+    light.dining_main: "on"
+
+- name: "hsr_shui_mian"
+  entities:
+    light.all_lights_group: "off"
+    cover.all_curtains_group: "close"

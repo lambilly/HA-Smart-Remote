@@ -1,0 +1,57 @@
+# ---------- 凭据（绝不能提交）----------
+secrets.yaml
+*.secret.yaml
+.env
+ha_token.txt
+
+# ---------- 本地私密映射（脱密前的真实实体对照）----------
+ha/ENTITIES.local.md
+deploy/
+
+# ---------- 个人工作区（AI 记忆、调试脚本、token）----------
+.workbuddy/
+backups/
+*.bak
+*.bak.*
+
+# ---------- 一次性调试 / 个人工作流脚本（含本地环境路径，不入库）----------
+case/scripts/archived_*.py
+case/scripts/dump_*.py
+case/scripts/shot_*.py
+case/scripts/patch_*.py
+case/scripts/ha_dashboard.py
+case/scripts/hmd_*.py
+case/scripts/preview_control_panel.py
+case/scripts/preview_dashboard.py
+case/scripts/gen_control_panel.py
+case/scripts/gen_mirror_dashboard.py
+case/scripts/check_entities.py
+case/scripts/inspect_dash.py
+case/scripts/tree_dashboards.py
+
+# ---------- ESPHome / 构建产物 ----------
+.esphome/
+.pio/
+*.bin
+*.elf
+*.map
+!sounds/*.wav
+
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# ---------- 编辑器 / 系统 ----------
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---------- 临时 ----------
+*.log
+*.tmp
+out.json
+case/scripts/verify_control_panel.py

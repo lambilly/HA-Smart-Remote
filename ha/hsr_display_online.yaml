@@ -1,0 +1,29 @@
+# ==========================================================
+# HA Smart Remote — 在线状态与心跳
+#   LWT：ESPHome 自动发布 <topic_prefix>/status（online / offline），
+#        即 esphome/ha-smart-remote/status，落在根下，不与自定义 state/ 命名空间冲突
+#   心跳：屏每 45s 发一次 esphome/ha-smart-remote/state/heartbeat（payload=1），
+#        可用该 sensor 的 last_updated 做「超过 45s 无心跳 = 离线」
+# ==========================================================
+
+mqtt:
+  binary_sensor:
+    - name: "Screen Online"
+      unique_id: hsr_display_online
+      state_topic: esphome/ha-smart-remote/status
+      payload_on: online
+      payload_off: offline
+      device_class: connectivity
+      icon: mdi:access-point-network
+      device:
+        identifiers: [hsr_remote]
+        name: "HA Smart Remote Remote"
+
+  sensor:
+    - name: "Heartbeat"
+      unique_id: hsr_display_heartbeat
+      state_topic: esphome/ha-smart-remote/state/heartbeat
+      icon: mdi:pulse
+      device:
+        identifiers: [hsr_remote]
+        name: "HA Smart Remote Remote"

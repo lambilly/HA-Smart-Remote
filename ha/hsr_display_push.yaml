@@ -1,0 +1,406 @@
+# ==========================================================
+# HA Smart Remote — 数据帧推送（HA → MQTT → 屏）
+#   安装：放到 /config/packages/，并在 configuration.yaml 里启用
+#     homeassistant:
+#       packages: !include_dir_named packages
+#   每 5 秒把 SLOT 表压成一个平铺 JSON，retain + QoS1 发到
+#     esphome/ha-smart-remote/cmd/frame
+#
+#   ★ 全文件唯一需要按自家环境修改的地方：下面 SLOT 表右边的 entity_id
+#     仓库内统一使用通用占位符（如 light.lg00、climate.ac_01），
+#     请按自家 HA 实际实体逐项替换；键名（左边）与
+#     ha-smart-remote.yaml 的 on_json_message 一一对应，不要改。
+#     占位符语义见同目录 ENTITIES.md。
+#
+#   字段约定：数值 -> float（不可用输出 null）；文本 -> 字符串（不可用输出 null）
+#   payload 用 Jinja dict + |to_json 生成，避免手写 JSON 漏括号。
+# ==========================================================
+
+automation:
+  - id: hsr_display_push
+    alias: "HSR: 推送数据帧到屏幕"
+    description: "5s 一推，49 槽位协议的 HSR 精简版（46 字段，可扩展）"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: time_pattern
+        seconds: "/5"
+    variables:
+      SLOT:
+        # ---- 环境 / 概览页行1 ----
+        temp_in:        sensor.indoor_temperature
+        temp_out:       sensor.indoor_temperature_2   # 保留：米家室内温度
+        weather:        weather.home
+        weather_temp:   weather.home   # 顶栏室外温度取天气实体 temperature 属性（非米家室内）
+        energy_today:   sensor.energy_today
+        stock:          sensor.stock_index
+        # ---- 概览页行2：四格在线数 ----
+        family:         sensor.family_home_count
+        guest:          sensor.guest_visit_count
+        phone:          sensor.phone_online_count
+        voice:          switch.voice_broadcast
+        # ---- 概览页行3：居家模式 / 车位 / 两车距离 ----
+        mode:           sensor.home_mode
+        activity:       sensor.activity_log
+        parking:        sensor.parking_status
+        car_byd:        sensor.car_01_distance
+        car_xuanyi:     sensor.car_02_distance
+        # ---- 概览页行4~5：电器动态（总数取实体属性）----
+        light_on:       sensor.light_on_count
+        curtain_closed: sensor.curtain_closed_count
+        climate_on:     sensor.climate_on_count
+        appliance_on:   sensor.equipment_on_count
+        # ---- 概览页行4~5：今日能耗 ----
+        voltage:        sensor.mains_voltage
+        water:          sensor.water_usage
+        gas:            sensor.gas_usage
+        # ---- 概览页行4~5：在线设备 A / B ----
+        dev_a_online:   binary_sensor.phone_01_online
+        dev_b_online:   binary_sensor.phone_02_online
+        dev_a_name:     "Phone-A"
+        dev_b_name:     "Phone-B"
+        # ---- 二级页占位 ----
+        scene:          sensor.home_mode
+        # 场景页新增两键（与中控右侧边栏同源）：电视开关 / 窗帘自动（开=1）
+        sc_tv:          switch.tv_power
+        sc_cau:         switch.curtain_auto
+        # 4 路人体感应开关（场景页"感应"高亮：>0 路开则点亮）
+        motion:
+          - switch.guest_motion
+          - switch.room_motion
+          - switch.master_motion
+          - switch.study_motion
+        light_state:    sensor.light_on_count
+        cover_pos:      sensor.curtain_closed_count
+        climate_temp:   sensor.indoor_temperature
+        climate_mode:   sensor.home_mode
+        media_player:   media_player.tv_speaker
+        # ---- 二三级图标状态（灯/帘/空调逐台）----
+        dev_l1:    light.livingroom_main
+        dev_l2:    light.dining_main
+        dev_l3:    light.master_main
+        dev_l4:    light.guest_main
+        dev_l5:    light.study_main
+        dev_l6:    light.balcony_main
+        dev_c1:    cover.curtain_01
+        dev_c2:    cover.curtain_02
+        dev_c3:    cover.curtain_03
+        dev_c4:    cover.guest_curtain
+        dev_c5:    cover.study_curtain
+        dev_c6:    cover.curtain_04
+        dev_a1:    climate.ac_01
+        dev_a2:    climate.ac_02
+        dev_a3:    climate.ac_03
+        dev_a4:    climate.ac_04
+        # 各台空调自带室温实体（设备内「室内温度」sensor，顺序与 dev_a1..4 一致）
+        temp_a1:   sensor.ac_01_indoor_temperature     # 客厅
+        temp_a2:   sensor.ac_02_indoor_temperature     # 主卧
+        temp_a3:   sensor.ac_03_indoor_temperature     # 次卧
+        temp_a4:   sensor.ac_04_indoor_temperature     # 书房
+        # ---- 灯光三级页 24 盏单灯状态 lg0..lg23（顺序与固件 hsr_light_fill_room 表一致）----
+        # 客厅 0-6 / 餐厅 7-10 / 主卧 11-15 / 次卧 16-18 / 书房 19-21 / 阳台 22-23
+        lg0:  light.lg00
+        lg1:  light.lg01
+        lg2:  light.lg02
+        lg3:  light.lg03
+        lg4:  light.lg04
+        lg5:  light.lg05
+        lg6:  light.lg06
+        lg7:  light.lg07
+        lg8:  light.lg08
+        lg9:  light.lg09
+        lg10: light.lg10
+        lg11: light.lg11
+        lg12: light.lg12
+        lg13: light.lg13
+        lg14: light.lg14
+        lg15: light.lg15
+        lg16: light.lg16
+        lg17: light.lg17
+        lg18: light.lg18
+        lg19: light.lg19
+        lg20: light.lg20
+        lg21: light.lg21
+        lg22: light.lg22
+        lg23: light.lg23
+        # ---- 家居/网络/系统页字段（信息屏数据通道）----
+        fan1_rpm:       sensor.case_fan_1_speed
+        fan2_rpm:       sensor.case_fan_2_speed
+        fan1_speed:     fan.case_fan_1
+        fan2_speed:     fan.case_fan_2
+        temp_front:     sensor.case_temperature
+        temp_back:      sensor.cabinet_temperature
+        server_count:   sensor.net_server_online_count
+        gateway_count:  sensor.net_gateway_online_count
+        ap_count:       sensor.net_ap_online_count
+        router_count:   sensor.net_router_online_count
+        asr_count:      sensor.net_asr_online_count
+        device_ctrl:    sensor.device_control_count
+        terminal_count: sensor.terminal_online_count
+        low_battery:    sensor.low_battery_count
+        gas_today:      sensor.gas_usage
+        water_pressure: sensor.water_usage
+        wan_uptime:     sensor.router_uptime
+        external_ip:    sensor.router_external_ip
+        wan_status:     binary_sensor.router_wan_status
+        # ---- 网络页「网络运行」四行（上传/下载/代理在线/GitHub延迟）----
+        net_upload:     sensor.router_upload_speed
+        net_download:   sensor.router_download_speed
+        proxy_online:   binary_sensor.proxy_reachable
+        github_latency: sensor.proxy_latency
+        nas_cpu:        sensor.nas_cpu_utilization
+        nas_mem:        sensor.nas_memory_usage
+        nas_download:   sensor.nas_download_throughput
+        nas_upload:     sensor.nas_upload_throughput
+        # screen_bright 由屏幕自身背光 light 的 brightness 属性直接读取（见 payload）
+        voice_broadcast: switch.voice_broadcast
+        fan_in_switch:  switch.weakbox_fan_1
+        fan_out_switch: switch.weakbox_fan_2
+        time_text:      sensor.zhong_wen_shi_jian
+        activity_log:   sensor.activity_log
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: esphome/ha-smart-remote/cmd/frame
+          retain: true
+          qos: 1
+          payload: >-
+            {%- set S = SLOT | default({}) -%}
+            {%- set stk = state_attr(S.stock | default(''), 'sh000001')
+                          or state_attr(S.stock | default(''), 'Sh000001') -%}
+            {%- set stock_chg = stk.get('changeRatio') if stk is mapping and 'changeRatio' in stk else none -%}
+            {%- set voice = none if states(S.voice | default('')) in ['unknown', 'unavailable']
+                            else (1 if is_state(S.voice | default(''), 'on') else 0) -%}
+            {%- set proxy_online = none if states(S.proxy_online | default('')) in ['', 'unknown', 'unavailable']
+                            else (1 if is_state(S.proxy_online | default(''), 'on') else 0) -%}
+            {%- set sc_tv  = none if states(S.sc_tv | default('')) in ['unknown', 'unavailable']
+                            else (1 if is_state(S.sc_tv | default(''), 'on') else 0) -%}
+            {%- set sc_cau = none if states(S.sc_cau | default('')) in ['unknown', 'unavailable']
+                            else (1 if is_state(S.sc_cau | default(''), 'on') else 0) -%}
+            {%- set gy = namespace(n=0) -%}
+            {%- for e in S.motion | default([], true) -%}
+              {%- if is_state(e, 'on') -%}{%- set gy.n = gy.n + 1 -%}{%- endif -%}
+            {%- endfor -%}
+            {#- 感应 4 路逐路状态（1=on 0=off unknown=none）：次卧两路 / 主卧 / 书房 -#}
+            {%- set molist = S.motion | default([], true) -%}
+            {%- set mo1 = none if states(molist[0] | default('')) in ['unknown','unavailable',''] else (1 if is_state(molist[0], 'on') else 0) -%}
+            {%- set mo2 = none if states(molist[1] | default('')) in ['unknown','unavailable',''] else (1 if is_state(molist[1], 'on') else 0) -%}
+            {%- set mo3 = none if states(molist[2] | default('')) in ['unknown','unavailable',''] else (1 if is_state(molist[2], 'on') else 0) -%}
+            {%- set mo4 = none if states(molist[3] | default('')) in ['unknown','unavailable',''] else (1 if is_state(molist[3], 'on') else 0) -%}
+            {%- set dev_a = none if states(S.dev_a_online | default('')) in ['unknown', 'unavailable']
+                            else (1 if is_state(S.dev_a_online | default(''), 'on') else 0) -%}
+            {%- set dev_b = none if states(S.dev_b_online | default('')) in ['unknown', 'unavailable']
+                            else (1 if is_state(S.dev_b_online | default(''), 'on') else 0) -%}
+            {%- set media_st = states(S.media_player | default('')) | default('', true) -%}
+            {%- set media_vl = state_attr(S.media_player | default(''), 'volume_level') | float(none) -%}
+            {%- set media_vol = none if media_vl is none else ((media_vl * 100) | round | int) -%}
+            {%- set media_state_cn = {'playing':'播放中','paused':'已暂停','on':'待机','off':'关机','idle':'空闲'} -%}
+            {%- set media_state_txt = media_state_cn.get(media_st, media_st) | default('', true) -%}
+            {%- set media_title_txt = state_attr(S.media_player | default(''), 'media_title') | default('', true) -%}
+            {%- set wraw = states(S.weather | default('')) | default('', true) -%}
+            {%- set weather_temp = state_attr(S.weather_temp | default(''), 'temperature') | float(none) -%}
+            {%- set wmap = {'sunny': '晴', 'clear': '晴', 'clear-night': '晴', 'cloudy': '多云', 'partlycloudy': '多云', 'mostlycloudy': '多云', 'rainy': '小雨', 'showery': '阵雨', 'snowy': '雪', 'sleet': '雨夹雪', 'fog': '雾', 'haze': '霾', 'windy': '风', 'storm': '雷阵雨'} -%}
+            {%- set dev_l1 = none if states(S.dev_l1 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.dev_l1 | default(''), 'on') else 0) -%}
+            {%- set dev_l2 = none if states(S.dev_l2 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.dev_l2 | default(''), 'on') else 0) -%}
+            {%- set dev_l3 = none if states(S.dev_l3 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.dev_l3 | default(''), 'on') else 0) -%}
+            {%- set dev_l4 = none if states(S.dev_l4 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.dev_l4 | default(''), 'on') else 0) -%}
+            {%- set dev_l5 = none if states(S.dev_l5 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.dev_l5 | default(''), 'on') else 0) -%}
+            {%- set dev_l6 = none if states(S.dev_l6 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.dev_l6 | default(''), 'on') else 0) -%}
+            {%- set dev_c1 = none if states(S.dev_c1 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.dev_c1 | default(''), 'open') else 0) -%}
+            {%- set dev_c2 = none if states(S.dev_c2 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.dev_c2 | default(''), 'open') else 0) -%}
+            {%- set dev_c3 = none if states(S.dev_c3 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.dev_c3 | default(''), 'open') else 0) -%}
+            {%- set dev_c4 = none if states(S.dev_c4 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.dev_c4 | default(''), 'open') else 0) -%}
+            {%- set dev_c5 = none if states(S.dev_c5 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.dev_c5 | default(''), 'open') else 0) -%}
+            {%- set dev_c6 = none if states(S.dev_c6 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.dev_c6 | default(''), 'open') else 0) -%}
+            {#- 空调开关：直接取四台 climate 实体自身的 state。
+                注意 climate 的状态是 off / cool / heat / auto / dry / fan_only，
+                永远不会是 'on'，所以必须按「不是 off 就算开」来判。 -#}
+            {%- set a1_st = states(S.dev_a1 | default('')) | default('', true) | lower -%}
+            {%- set a2_st = states(S.dev_a2 | default('')) | default('', true) | lower -%}
+            {%- set a3_st = states(S.dev_a3 | default('')) | default('', true) | lower -%}
+            {%- set a4_st = states(S.dev_a4 | default('')) | default('', true) | lower -%}
+            {%- set dev_a1 = none if a1_st in ['unknown','unavailable',''] else (0 if a1_st == 'off' else 1) -%}
+            {%- set dev_a2 = none if a2_st in ['unknown','unavailable',''] else (0 if a2_st == 'off' else 1) -%}
+            {%- set dev_a3 = none if a3_st in ['unknown','unavailable',''] else (0 if a3_st == 'off' else 1) -%}
+            {%- set dev_a4 = none if a4_st in ['unknown','unavailable',''] else (0 if a4_st == 'off' else 1) -%}
+            {%- set a_dbg = a1_st ~ ',' ~ a2_st ~ ',' ~ a3_st ~ ',' ~ a4_st -%}
+            {#- 空调模式码：0=off 1=cool 2=heat 3=其他(auto/dry/fan_only)；unknown/unavailable 时为 none 不下发 -#}
+            {%- set am1 = none if a1_st in ['unknown','unavailable',''] else (0 if a1_st == 'off' else (1 if a1_st == 'cool' else (2 if a1_st == 'heat' else 3))) -%}
+            {%- set am2 = none if a2_st in ['unknown','unavailable',''] else (0 if a2_st == 'off' else (1 if a2_st == 'cool' else (2 if a2_st == 'heat' else 3))) -%}
+            {%- set am3 = none if a3_st in ['unknown','unavailable',''] else (0 if a3_st == 'off' else (1 if a3_st == 'cool' else (2 if a3_st == 'heat' else 3))) -%}
+            {%- set am4 = none if a4_st in ['unknown','unavailable',''] else (0 if a4_st == 'off' else (1 if a4_st == 'cool' else (2 if a4_st == 'heat' else 3))) -%}
+            {#- 各台空调自带室温：取设备内「室内温度」sensor 实体；unknown/unavailable 时为 none → 屏上显示 -- -#}
+            {%- set at1 = states(S.temp_a1 | default('')) | float(none) -%}
+            {%- set at2 = states(S.temp_a2 | default('')) | float(none) -%}
+            {%- set at3 = states(S.temp_a3 | default('')) | float(none) -%}
+            {%- set at4 = states(S.temp_a4 | default('')) | float(none) -%}
+            {%- set lg0 = none if states(S.lg0 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.lg0 | default(''), 'on') else 0) -%}
+            {%- set lg1 = none if states(S.lg1 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.lg1 | default(''), 'on') else 0) -%}
+            {%- set lg2 = none if states(S.lg2 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.lg2 | default(''), 'on') else 0) -%}
+            {%- set lg3 = none if states(S.lg3 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.lg3 | default(''), 'on') else 0) -%}
+            {%- set lg4 = none if states(S.lg4 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.lg4 | default(''), 'on') else 0) -%}
+            {%- set lg5 = none if states(S.lg5 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.lg5 | default(''), 'on') else 0) -%}
+            {%- set lg6 = none if states(S.lg6 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.lg6 | default(''), 'on') else 0) -%}
+            {%- set lg7 = none if states(S.lg7 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.lg7 | default(''), 'on') else 0) -%}
+            {%- set lg8 = none if states(S.lg8 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.lg8 | default(''), 'on') else 0) -%}
+            {%- set lg9 = none if states(S.lg9 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.lg9 | default(''), 'on') else 0) -%}
+            {%- set lg10 = none if states(S.lg10 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.lg10 | default(''), 'on') else 0) -%}
+            {%- set lg11 = none if states(S.lg11 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.lg11 | default(''), 'on') else 0) -%}
+            {%- set lg12 = none if states(S.lg12 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.lg12 | default(''), 'on') else 0) -%}
+            {%- set lg13 = none if states(S.lg13 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.lg13 | default(''), 'on') else 0) -%}
+            {%- set lg14 = none if states(S.lg14 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.lg14 | default(''), 'on') else 0) -%}
+            {%- set lg15 = none if states(S.lg15 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.lg15 | default(''), 'on') else 0) -%}
+            {%- set lg16 = none if states(S.lg16 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.lg16 | default(''), 'on') else 0) -%}
+            {%- set lg17 = none if states(S.lg17 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.lg17 | default(''), 'on') else 0) -%}
+            {%- set lg18 = none if states(S.lg18 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.lg18 | default(''), 'on') else 0) -%}
+            {%- set lg19 = none if states(S.lg19 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.lg19 | default(''), 'on') else 0) -%}
+            {%- set lg20 = none if states(S.lg20 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.lg20 | default(''), 'on') else 0) -%}
+            {%- set lg21 = none if states(S.lg21 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.lg21 | default(''), 'on') else 0) -%}
+            {%- set lg22 = none if states(S.lg22 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.lg22 | default(''), 'on') else 0) -%}
+            {%- set lg23 = none if states(S.lg23 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.lg23 | default(''), 'on') else 0) -%}
+            {%- set wan_status = none if states(S.wan_status | default('')) in ['unknown','unavailable'] else (1 if is_state(S.wan_status | default(''), 'on') else 0) -%}
+            {%- set voice_broadcast = none if states(S.voice_broadcast | default('')) in ['unknown','unavailable'] else (1 if is_state(S.voice_broadcast | default(''), 'on') else 0) -%}
+            {%- set fan_in_switch = none if states(S.fan_in_switch | default('')) in ['unknown','unavailable'] else (1 if is_state(S.fan_in_switch | default(''), 'on') else 0) -%}
+            {%- set fan_out_switch = none if states(S.fan_out_switch | default('')) in ['unknown','unavailable'] else (1 if is_state(S.fan_out_switch | default(''), 'on') else 0) -%}
+            {%- set vol_raw = state_attr(S.mode | default(''), 'volume_percent')
+                              | default(state_attr(S.mode | default(''), 'volume')
+                              | default(none), true) -%}
+            {{
+              {
+                "ts": now().timestamp() | int,
+                "temp_in":          states(S.temp_in | default('')) | float(none),
+                "humidity":         none,
+                "pm25":             none,
+                "temp_out":         states(S.temp_out | default('')) | float(none),
+                "weather_temp":     weather_temp,
+                "energy_today":     states(S.energy_today | default('')) | float(none),
+                "online_count":     none,
+                "weather":          wmap.get(wraw | lower, wraw),
+                "scene":            states(S.scene | default('')) | default('', true),
+                "motion_on":        gy.n,
+                "mo1":              mo1,
+                "mo2":              mo2,
+                "mo3":              mo3,
+                "mo4":              mo4,
+                "light_state":      states(S.light_state | default('')) | float(none),
+                "cover_pos":        states(S.cover_pos | default('')) | float(none),
+                "climate_temp":     states(S.climate_temp | default('')) | float(none),
+                "climate_mode":     states(S.climate_mode | default('')) | default('', true),
+                "ov_stock_chg":     stock_chg,
+                "ov_family":        states(S.family | default('')) | float(none),
+                "ov_guest":         states(S.guest | default('')) | float(none),
+                "ov_phone":         states(S.phone | default('')) | float(none),
+                "ov_voice":         voice,
+                "sc_tv":            sc_tv,
+                "sc_cau":           sc_cau,
+                "ov_car_a":         states(S.car_byd | default('')) | float(none),
+                "ov_car_b":         states(S.car_xuanyi | default('')) | float(none),
+                "ov_light_on":      states(S.light_on | default('')) | float(none),
+                "ov_light_all":     state_attr(S.light_on | default(''), 'light_all_count') | float(none),
+                "ov_curtain_closed": states(S.curtain_closed | default('')) | float(none),
+                "ov_curtain_all":   state_attr(S.curtain_closed | default(''), 'curtain_all_count') | float(none),
+                "ov_climate_on":    states(S.climate_on | default('')) | float(none),
+                "ov_climate_all":   state_attr(S.climate_on | default(''), 'climate_all_count') | float(none),
+                "ov_appliance_on":  states(S.appliance_on | default('')) | float(none),
+                "ov_appliance_all": state_attr(S.appliance_on | default(''), 'equipment_all_count') | float(none),
+                "ov_voltage":       states(S.voltage | default('')) | float(none),
+                "ov_water":         states(S.water | default('')) | float(none),
+                "ov_gas":           states(S.gas | default('')) | float(none),
+                "ov_dev_a_online":  dev_a,
+                "ov_dev_b_online":  dev_b,
+                "ov_stock":         states(S.stock | default('')) | default('', true),
+                "ov_mode":          states(S.mode | default('')) | default('', true),
+                "ov_activity":      states(S.activity | default('')) | default('', true),
+                "ov_parking":       states(S.parking | default('')) | default('', true),
+                "ov_dev_a_name":    S.dev_a_name | default('设备 A', true),
+                "ov_dev_b_name":    S.dev_b_name | default('设备 B', true),
+                "media_state":      media_state_txt,
+                "media_title":      media_title_txt,
+                "media_vol":        media_vol,
+                "dev_l1": dev_l1,
+                "dev_l2": dev_l2,
+                "dev_l3": dev_l3,
+                "dev_l4": dev_l4,
+                "dev_l5": dev_l5,
+                "dev_l6": dev_l6,
+                "dev_c1": dev_c1,
+                "dev_c2": dev_c2,
+                "dev_c3": dev_c3,
+                "dev_c4": dev_c4,
+                "dev_c5": dev_c5,
+                "dev_c6": dev_c6,
+                "dev_a1": dev_a1,
+                "dev_a2": dev_a2,
+                "dev_a3": dev_a3,
+                "dev_a4": dev_a4,
+                "am1": am1,
+                "am2": am2,
+                "am3": am3,
+                "am4": am4,
+                "at1": at1,
+                "at2": at2,
+                "at3": at3,
+                "at4": at4,
+                "a_dbg": a_dbg,
+                "lg0": lg0,
+                "lg1": lg1,
+                "lg2": lg2,
+                "lg3": lg3,
+                "lg4": lg4,
+                "lg5": lg5,
+                "lg6": lg6,
+                "lg7": lg7,
+                "lg8": lg8,
+                "lg9": lg9,
+                "lg10": lg10,
+                "lg11": lg11,
+                "lg12": lg12,
+                "lg13": lg13,
+                "lg14": lg14,
+                "lg15": lg15,
+                "lg16": lg16,
+                "lg17": lg17,
+                "lg18": lg18,
+                "lg19": lg19,
+                "lg20": lg20,
+                "lg21": lg21,
+                "lg22": lg22,
+                "lg23": lg23,
+                "fan1_rpm":         states(S.fan1_rpm | default('')) | float(none),
+                "fan2_rpm":         states(S.fan2_rpm | default('')) | float(none),
+                "fan1_speed":       state_attr(S.fan1_speed | default(''), 'percentage') | float(none),
+                "fan2_speed":       state_attr(S.fan2_speed | default(''), 'percentage') | float(none),
+                "temp_front":       states(S.temp_front | default('')) | float(none),
+                "temp_back":        states(S.temp_back | default('')) | float(none),
+                "server_count":     states(S.server_count | default('')) | float(none),
+                "gateway_count":    states(S.gateway_count | default('')) | float(none),
+                "ap_count":         states(S.ap_count | default('')) | float(none),
+                "router_count":     states(S.router_count | default('')) | float(none),
+                "asr_count":        states(S.asr_count | default('')) | float(none),
+                "device_ctrl":      states(S.device_ctrl | default('')) | float(none),
+                "terminal_count":   states(S.terminal_count | default('')) | float(none),
+                "low_battery":      states(S.low_battery | default('')) | float(none),
+                "gas_today":        states(S.gas_today | default('')) | float(none),
+                "water_pressure":   states(S.water_pressure | default('')) | float(none),
+                "wan_uptime":       states(S.wan_uptime | default('')) | float(none),
+                "external_ip":      states(S.external_ip | default('')) | default('', true),
+                "wan_status":       wan_status,
+                "net_upload":       states(S.net_upload | default('')) | float(none),
+                "net_download":     states(S.net_download | default('')) | float(none),
+                "proxy_online":     proxy_online,
+                "github_latency":   states(S.github_latency | default('')) | float(none),
+                "nas_cpu":          states(S.nas_cpu | default('')) | float(none),
+                "nas_mem":          states(S.nas_mem | default('')) | float(none),
+                "nas_download":     states(S.nas_download | default('')) | float(none),
+                "nas_upload":       states(S.nas_upload | default('')) | float(none),
+                "screen_bright":    state_attr('light.ha_smart_remote_screen_light', 'brightness') | float(none),
+                "voice_broadcast":  voice_broadcast,
+                "fan_in_switch":    fan_in_switch,
+                "fan_out_switch":   fan_out_switch,
+                "time_text":        states(S.time_text | default('')) | default('', true),
+                "home_mode":        states(S.mode | default('')) | default('', true),
+                "activity_log":     states(S.activity_log | default('')) | default('', true),
+                "parking_status":   states(S.parking | default('')) | default('', true),
+                "mode_volume":      vol_raw | string | replace('%', '') | float(none)
+              } | to_json
+            }}

@@ -1,0 +1,1960 @@
+# ==========================================================
+# HA Smart Remote (HSR) — 可移动全屋简控屏
+#   硬件：ESP32-S3 + ST7796S SPI 屏 + FT6336U 触摸 + MAX98357A + ASR-PRO，板级配置见 board/hardware.yaml
+#   MQTT 统一根 esphome/ha-smart-remote，方向由路径语义区分：
+#     cmd/   = HA → 屏   frame / notify / light / bright / sleep / autosleep / wake
+#     state/ = 屏 → HA   status / logs / heartbeat / set
+#   UI：首页 2 行 6 图标；概览下二级菜单四键（家居/网络/系统/通知），页面见 ui_ha_smart_remote/
+#   HA 侧配套包见 ha/，实体清单集中在 ha/hsr_display_push.yaml 的 SLOT 表
+# ==========================================================
+
+substitutions:
+  topic_root: esphome/ha-smart-remote
+  topic_cmd: esphome/ha-smart-remote/cmd
+  topic_state: esphome/ha-smart-remote/state
+
+packages:
+  board: !include board/hardware.yaml
+  page_home: !include ui_ha_smart_remote/page_home.yaml
+  page_scene: !include ui_ha_smart_remote/page_scene.yaml
+  page_light: !include ui_ha_smart_remote/page_light.yaml
+  page_curtain: !include ui_ha_smart_remote/page_curtain.yaml
+  page_climate: !include ui_ha_smart_remote/page_climate.yaml
+  page_music: !include ui_ha_smart_remote/page_music.yaml
+  page_env: !include ui_ha_smart_remote/page_env.yaml
+  page_overview: !include ui_ha_smart_remote/page_overview.yaml
+  page_notify: !include ui_ha_smart_remote/page_notify.yaml
+  page_info: !include ui_ha_smart_remote/page_info.yaml
+  page_network: !include ui_ha_smart_remote/page_network.yaml
+  page_system: !include ui_ha_smart_remote/page_system.yaml
+  ui_common: !include ui_ha_smart_remote/ui_common.yaml
+
+font: !include ui_ha_smart_remote/fonts.yaml
+
+# ==========================================================
+# ASR-PRO 语音模块（天问）
+#   接线：PB5(串口0 TX) → GPIO17 / PB6(串口0 RX) ← GPIO18 / 共地 / 5V
+#   PA0 唤醒 → GPIO16（可选，不接不影响）
+#   uart_read_line_sensor 按行收指令（\r 行尾）；指令表见 hardware/天问ASR-PRO接入方案.md
+# ==========================================================
+external_components:
+  - source: github://MexHigh/ESPHome-UART-Read-Line-Sensor
+    components: [ uart_read_line_sensor ]
+
+uart:
+  - id: asr_uart
+    rx_pin: GPIO17
+    tx_pin: GPIO18
+    baud_rate: 115200
+    parity: NONE
+    stop_bits: 1
+
+esphome:
+  name: ha-smart-remote
+  friendly_name: HA Smart Remote
+  includes:
+    - include/hsr_notify_store.h
+    - include/hsr_charset.h
+  on_boot:
+    priority: -100
+    then:
+      - delay: 20s
+      - script.execute: hsr_pub_state
+
+logger:
+  level: INFO
+  hardware_uart: USB_SERIAL_JTAG
+  logs:
+    lvgl: WARN
+
+debug:
+  update_interval: 60s
+
+api:
+  encryption:
+    key: !secret api_key
+  reboot_timeout: 15min
+
+ota:
+  - platform: esphome
+    encryption:
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  power_save_mode: light
+  # WiFi 连接状态：驱动首页 WIFI 图标（连接=实心 wifi，断开=画线 wifi-off）
+  on_connect:
+    - globals.set:
+        id: hsr_wifi_connected
+        value: "true"
+  on_disconnect:
+    - globals.set:
+        id: hsr_wifi_connected
+        value: "false"
+  ap:
+    ssid: "HSR Fallback"
+    password: !secret ap_password
+
+captive_portal:
+
+web_server:
+  port: 80
+  version: 3
+  auth:
+    type: digest
+    username: admin
+    password: !secret web_password
+
+# ==========================================================
+# MQTT：下行 cmd/ 全部由 HA 发布，上行 state/ 全部由屏发布
+#   topic_prefix 设为统一根后，ESPHome 自动发布的 <root>/status（LWT）
+#   与 <root>/sensor/*/state 落在根下，不与自定义 cmd/ state/ 撞名
+# ==========================================================
+mqtt:
+  broker: !secret mqtt_broker
+  port: !secret mqtt_port
+  username: !secret mqtt_username
+  password: !secret mqtt_password
+  topic_prefix: ${topic_root}
+  discovery: false
+  keepalive: 30s
+  reboot_timeout: 0s
+  clean_session: true
+  log_topic:
+    topic: ${topic_state}/logs
+    level: INFO
+
+  # ---------- 下行：数据帧（5s 一推，retain + QoS1，46 字段）----------
+  # SLOT 表的 key 与下面 globals 一一对应；新增字段时两侧同步加即可
+  on_json_message:
+    topic: ${topic_cmd}/frame
+    then:
+      - lambda: |-
+          id(hsr_data_last_ms) = millis();
+          if (x["temp_in"].is<float>())        id(env_temp_in)        = x["temp_in"].as<float>();
+          if (x["humidity"].is<float>())       id(env_humidity)       = x["humidity"].as<float>();
+          if (x["pm25"].is<float>())           id(env_pm25)           = x["pm25"].as<float>();
+          if (x["temp_out"].is<float>())       id(env_temp_out)       = x["temp_out"].as<float>();
+          if (x["weather_temp"].is<float>())   id(env_weather_temp)   = x["weather_temp"].as<float>();
+          if (x["energy_today"].is<float>())   id(env_energy)         = x["energy_today"].as<float>();
+          if (x["online_count"].is<float>())   id(env_online)         = x["online_count"].as<float>();
+          if (x["weather"].is<const char *>()) id(env_weather)        = x["weather"].as<const char *>();
+          if (x["scene"].is<const char *>())   id(st_scene)           = x["scene"].as<const char *>();
+          if (x["motion_on"].is<float>())      id(sc_motion_on)       = x["motion_on"].as<float>();
+          // 感应 4 路逐路：数值则取，null/缺失写 NAN
+          id(sc_mo1) = x["mo1"].is<float>() ? x["mo1"].as<float>() : NAN;
+          id(sc_mo2) = x["mo2"].is<float>() ? x["mo2"].as<float>() : NAN;
+          id(sc_mo3) = x["mo3"].is<float>() ? x["mo3"].as<float>() : NAN;
+          id(sc_mo4) = x["mo4"].is<float>() ? x["mo4"].as<float>() : NAN;
+          if (x["sc_tv"].is<float>())          id(sc_tv)              = x["sc_tv"].as<float>();
+          if (x["sc_cau"].is<float>())         id(sc_cau)             = x["sc_cau"].as<float>();
+          // 24 盏灯状态 lg0..lg23（顺序与 page_light 房间偏移表一致）
+          for (int i = 0; i < 24; i++) {
+            char k[8]; snprintf(k, sizeof(k), "lg%d", i);
+            if (x[k].is<float>()) id(hsr_lg)[i] = x[k].as<float>();
+          }
+          if (x["light_state"].is<float>())    id(st_light_on)        = x["light_state"].as<float>();
+          if (x["cover_pos"].is<float>())      id(st_cover_pos)       = x["cover_pos"].as<float>();
+          if (x["climate_temp"].is<float>())   id(st_climate_temp)    = x["climate_temp"].as<float>();
+          if (x["climate_mode"].is<const char *>()) id(st_climate_mode) = x["climate_mode"].as<const char *>();
+          if (x["media_state"].is<const char *>()) id(media_state) = x["media_state"].as<const char *>();
+          if (x["media_title"].is<const char *>()) id(media_title) = x["media_title"].as<const char *>();
+          // 播放器音量回灌（HA volume_level 0..1 → 屏上 0..100；本地 ± 乐观更新后下一帧校正）
+          if (x["media_vol"].is<float>()) {
+            int v = (int) lroundf(x["media_vol"].as<float>());
+            if (v < 0) v = 0;
+            if (v > 100) v = 100;
+            id(hsr_media_volume) = v;
+          }
+
+          // 二三级图标状态
+          if (x["dev_l1"].is<float>()) id(dev_l1) = x["dev_l1"].as<float>();
+          if (x["dev_l2"].is<float>()) id(dev_l2) = x["dev_l2"].as<float>();
+          if (x["dev_l3"].is<float>()) id(dev_l3) = x["dev_l3"].as<float>();
+          if (x["dev_l4"].is<float>()) id(dev_l4) = x["dev_l4"].as<float>();
+          if (x["dev_l5"].is<float>()) id(dev_l5) = x["dev_l5"].as<float>();
+          if (x["dev_l6"].is<float>()) id(dev_l6) = x["dev_l6"].as<float>();
+          if (x["dev_c1"].is<float>()) id(dev_c1) = x["dev_c1"].as<float>();
+          if (x["dev_c2"].is<float>()) id(dev_c2) = x["dev_c2"].as<float>();
+          if (x["dev_c3"].is<float>()) id(dev_c3) = x["dev_c3"].as<float>();
+          if (x["dev_c4"].is<float>()) id(dev_c4) = x["dev_c4"].as<float>();
+          if (x["dev_c5"].is<float>()) id(dev_c5) = x["dev_c5"].as<float>();
+          if (x["dev_c6"].is<float>()) id(dev_c6) = x["dev_c6"].as<float>();
+          if (x["dev_a1"].is<float>()) id(dev_a1) = x["dev_a1"].as<float>();
+          if (x["dev_a2"].is<float>()) id(dev_a2) = x["dev_a2"].as<float>();
+          if (x["dev_a3"].is<float>()) id(dev_a3) = x["dev_a3"].as<float>();
+          if (x["dev_a4"].is<float>()) id(dev_a4) = x["dev_a4"].as<float>();
+          if (x["am1"].is<float>()) id(ac_md1) = x["am1"].as<float>();
+          if (x["am2"].is<float>()) id(ac_md2) = x["am2"].as<float>();
+          if (x["am3"].is<float>()) id(ac_md3) = x["am3"].as<float>();
+          if (x["am4"].is<float>()) id(ac_md4) = x["am4"].as<float>();
+          // 各台空调「室内温度」：数值则取，null/缺失则写 NAN（屏上显示 --）
+          // 用 is<float>() 一次判定（ArduinoJson 7 已弃用 containsKey）
+          id(ac_rt1) = x["at1"].is<float>() ? x["at1"].as<float>() : NAN;
+          id(ac_rt2) = x["at2"].is<float>() ? x["at2"].as<float>() : NAN;
+          id(ac_rt3) = x["at3"].is<float>() ? x["at3"].as<float>() : NAN;
+          id(ac_rt4) = x["at4"].is<float>() ? x["at4"].as<float>() : NAN;
+
+          // 概览页（移植家居页）字段
+          if (x["ov_stock_chg"].is<float>()) id(ov_stock_chg) = x["ov_stock_chg"].as<float>();
+          if (x["ov_family"].is<float>()) id(ov_family) = x["ov_family"].as<float>();
+          if (x["ov_guest"].is<float>()) id(ov_guest) = x["ov_guest"].as<float>();
+          if (x["ov_phone"].is<float>()) id(ov_phone) = x["ov_phone"].as<float>();
+          if (x["ov_voice"].is<float>()) id(ov_voice) = x["ov_voice"].as<float>();
+          if (x["ov_car_a"].is<float>()) id(ov_car_a) = x["ov_car_a"].as<float>();
+          if (x["ov_car_b"].is<float>()) id(ov_car_b) = x["ov_car_b"].as<float>();
+          if (x["ov_light_on"].is<float>()) id(ov_light_on) = x["ov_light_on"].as<float>();
+          if (x["ov_light_all"].is<float>()) id(ov_light_all) = x["ov_light_all"].as<float>();
+          if (x["ov_curtain_closed"].is<float>()) id(ov_curtain_closed) = x["ov_curtain_closed"].as<float>();
+          if (x["ov_curtain_all"].is<float>()) id(ov_curtain_all) = x["ov_curtain_all"].as<float>();
+          if (x["ov_climate_on"].is<float>()) id(ov_climate_on) = x["ov_climate_on"].as<float>();
+          if (x["ov_climate_all"].is<float>()) id(ov_climate_all) = x["ov_climate_all"].as<float>();
+          if (x["ov_appliance_on"].is<float>()) id(ov_appliance_on) = x["ov_appliance_on"].as<float>();
+          if (x["ov_appliance_all"].is<float>()) id(ov_appliance_all) = x["ov_appliance_all"].as<float>();
+          if (x["ov_voltage"].is<float>()) id(ov_voltage) = x["ov_voltage"].as<float>();
+          if (x["ov_water"].is<float>()) id(ov_water) = x["ov_water"].as<float>();
+          if (x["ov_gas"].is<float>()) id(ov_gas) = x["ov_gas"].as<float>();
+          if (x["ov_dev_a_online"].is<float>()) id(ov_dev_a_online) = x["ov_dev_a_online"].as<float>();
+          if (x["ov_dev_b_online"].is<float>()) id(ov_dev_b_online) = x["ov_dev_b_online"].as<float>();
+          if (x["ov_stock"].is<const char *>()) id(ov_stock) = x["ov_stock"].as<const char *>();
+          if (x["ov_mode"].is<const char *>()) id(ov_mode) = x["ov_mode"].as<const char *>();
+          if (x["ov_activity"].is<const char *>()) id(ov_activity) = x["ov_activity"].as<const char *>();
+          if (x["ov_parking"].is<const char *>()) id(ov_parking) = x["ov_parking"].as<const char *>();
+          if (x["ov_dev_a_name"].is<const char *>()) id(ov_dev_a_name) = x["ov_dev_a_name"].as<const char *>();
+          if (x["ov_dev_b_name"].is<const char *>()) id(ov_dev_b_name) = x["ov_dev_b_name"].as<const char *>();
+          // 信息页 template sensor 的数据源（与 ov_*/env_* 同源，双写兼容）
+          id(hsr_family_home)   = id(ov_family);
+          id(hsr_guest_visit)   = id(ov_guest);
+          id(hsr_phone_online)  = id(ov_phone);
+          id(hsr_light_on)      = id(ov_light_on);
+          id(hsr_light_all)     = id(ov_light_all);
+          id(hsr_curtain_closed)= id(ov_curtain_closed);
+          id(hsr_curtain_all)   = id(ov_curtain_all);
+          id(hsr_climate_on)    = id(ov_climate_on);
+          id(hsr_climate_all)   = id(ov_climate_all);
+          id(hsr_equipment_on)  = id(ov_appliance_on);
+          id(hsr_equipment_all) = id(ov_appliance_all);
+          id(hsr_weather_temp)  = id(env_weather_temp);
+          id(hsr_outdoor_temp)  = id(env_temp_out);
+          id(hsr_energy_today)  = id(env_energy);
+          id(hsr_temp_in)       = id(env_temp_in);
+          id(hsr_temp_out)      = id(env_temp_out);
+          id(hsr_weather)       = id(env_weather);
+          id(hsr_stock)         = id(ov_stock);
+          id(hsr_time_text)     = "";
+          id(hsr_device_a_online) = (int8_t) (std::isfinite(id(ov_dev_a_online)) ? (id(ov_dev_a_online) > 0.5f ? 1 : 0) : -1);
+          id(hsr_device_b_online) = (int8_t) (std::isfinite(id(ov_dev_b_online)) ? (id(ov_dev_b_online) > 0.5f ? 1 : 0) : -1);
+          id(hsr_device_a_name) = id(ov_dev_a_name);
+          id(hsr_device_b_name) = id(ov_dev_b_name);
+
+          // ---- 家居/网络/系统页字段（原信息屏数据通道，并入统一帧）----
+          if (x["fan1_rpm"].is<float>())       id(hsr_fan1_rpm)     = x["fan1_rpm"].as<float>();
+          else                                  id(hsr_fan1_rpm)     = NAN;
+          if (x["fan2_rpm"].is<float>())       id(hsr_fan2_rpm)     = x["fan2_rpm"].as<float>();
+          else                                  id(hsr_fan2_rpm)     = NAN;
+          if (x["fan1_speed"].is<float>())     id(hsr_fan1_speed)   = x["fan1_speed"].as<float>();
+          else                                  id(hsr_fan1_speed)   = NAN;
+          if (x["fan2_speed"].is<float>())     id(hsr_fan2_speed)   = x["fan2_speed"].as<float>();
+          else                                  id(hsr_fan2_speed)   = NAN;
+          if (x["temp_front"].is<float>())     id(hsr_temp_front)   = x["temp_front"].as<float>();
+          else                                  id(hsr_temp_front)   = NAN;
+          if (x["temp_back"].is<float>())      id(hsr_temp_back)    = x["temp_back"].as<float>();
+          else                                  id(hsr_temp_back)    = NAN;
+          if (x["external_ip"].is<const char *>()) id(hsr_external_ip) = x["external_ip"].as<const char *>();
+          if (x["wan_uptime"].is<float>())     id(hsr_wan_uptime)   = x["wan_uptime"].as<float>();
+          else                                  id(hsr_wan_uptime)   = NAN;
+          if (x["device_ctrl"].is<float>())    id(hsr_device_ctrl)  = x["device_ctrl"].as<float>();
+          else                                  id(hsr_device_ctrl)  = NAN;
+          if (x["terminal_count"].is<float>()) id(hsr_terminal_count) = x["terminal_count"].as<float>();
+          else                                  id(hsr_terminal_count) = NAN;
+          if (x["low_battery"].is<float>())    id(hsr_low_battery)  = x["low_battery"].as<float>();
+          else                                  id(hsr_low_battery)  = NAN;
+          if (x["nas_cpu"].is<float>())        id(hsr_nas_cpu)      = x["nas_cpu"].as<float>();
+          else                                  id(hsr_nas_cpu)      = NAN;
+          if (x["nas_mem"].is<float>())        id(hsr_nas_mem)      = x["nas_mem"].as<float>();
+          else                                  id(hsr_nas_mem)      = NAN;
+          if (x["nas_download"].is<float>())   id(hsr_nas_download) = x["nas_download"].as<float>();
+          else                                  id(hsr_nas_download) = NAN;
+          if (x["nas_upload"].is<float>())     id(hsr_nas_upload)   = x["nas_upload"].as<float>();
+          else                                  id(hsr_nas_upload)   = NAN;
+          if (x["screen_bright"].is<float>())  id(hsr_screen_bright)= x["screen_bright"].as<float>();
+          else                                  id(hsr_screen_bright)= NAN;
+          if (x["voice_broadcast"].is<int>() || x["voice_broadcast"].is<float>())
+            id(hsr_voice_broadcast) = (int8_t) (x["voice_broadcast"].as<float>() > 0.5f ? 1 : 0);
+          else id(hsr_voice_broadcast) = -1;
+          if (x["wan_status"].is<float>())     id(hsr_wan_status)   = (int8_t) x["wan_status"].as<float>();
+          else                                  id(hsr_wan_status)   = -1;
+          if (x["fan_in_switch"].is<float>())  id(hsr_fan_in_switch)  = (int8_t) x["fan_in_switch"].as<float>();
+          else                                  id(hsr_fan_in_switch)  = -1;
+          if (x["fan_out_switch"].is<float>()) id(hsr_fan_out_switch) = (int8_t) x["fan_out_switch"].as<float>();
+          else                                  id(hsr_fan_out_switch) = -1;
+          if (x["gas_today"].is<float>())      id(hsr_gas_today)    = x["gas_today"].as<float>();
+          else                                  id(hsr_gas_today)    = NAN;
+          if (x["water_pressure"].is<float>()) id(hsr_water_pressure) = x["water_pressure"].as<float>();
+          else                                  id(hsr_water_pressure) = NAN;
+          // 行2 五格在线数：全部取 HA 推送的 TPLINK_GUARD 实体计数
+          if (x["server_count"].is<float>())  id(hsr_server_count)  = x["server_count"].as<float>();
+          else                                id(hsr_server_count)  = NAN;
+          if (x["gateway_count"].is<float>()) id(hsr_gateway_count) = x["gateway_count"].as<float>();
+          else                                id(hsr_gateway_count) = NAN;
+          if (x["ap_count"].is<float>())      id(hsr_ap_count)      = x["ap_count"].as<float>();
+          else                                id(hsr_ap_count)      = NAN;
+          if (x["router_count"].is<float>())  id(hsr_router_count)  = x["router_count"].as<float>();
+          else                                id(hsr_router_count)  = NAN;
+          if (x["asr_count"].is<float>())     id(hsr_asr_count)     = x["asr_count"].as<float>();
+          else                                id(hsr_asr_count)     = NAN;
+          if (x["voltage"].is<float>())        id(hsr_voltage)      = x["voltage"].as<float>();
+          else                                  id(hsr_voltage)      = NAN;
+          if (x["xuanyi_dist"].is<float>())    id(hsr_xuanyi_dist)  = x["xuanyi_dist"].as<float>();
+          else                                  id(hsr_xuanyi_dist)  = NAN;
+          if (x["byd_dist"].is<float>())       id(hsr_byd_dist)     = x["byd_dist"].as<float>();
+          else                                  id(hsr_byd_dist)     = NAN;
+          if (x["stock_chg"].is<float>())      id(hsr_stock_chg)    = x["stock_chg"].as<float>();
+          else                                  id(hsr_stock_chg)    = NAN;
+
+          // HA 推送包（ha/hsr_display_push.yaml）实际发的是 ov_* 字段；
+          // 上面兼容旧字段名后统一以 ov_* 为准，避免两车距离/电压/能耗/涨跌幅永远 NAN。
+          id(hsr_stock_chg)    = id(ov_stock_chg);
+          id(hsr_voltage)      = id(ov_voltage);
+          id(hsr_water_pressure) = id(ov_water);
+          id(hsr_gas_today)    = id(ov_gas);
+          id(hsr_byd_dist)     = id(ov_car_a);   // 比亚迪 = car_a
+          id(hsr_xuanyi_dist)  = id(ov_car_b);   // 轩逸   = car_b
+          if (x["home_mode"].is<const char *>())    id(hsr_home_mode)    = x["home_mode"].as<const char *>();
+          if (x["activity_log"].is<const char *>()) id(hsr_activity_log) = x["activity_log"].as<const char *>();
+          if (x["parking_status"].is<const char *>())id(hsr_parking_status) = x["parking_status"].as<const char *>();
+          if (x["mode_volume"].is<float>())     id(hsr_mode_volume)  = x["mode_volume"].as<float>();
+          else                                  id(hsr_mode_volume)  = NAN;
+          // 网络运行四行：上传/下载速度（实体单位 KiB/s）
+          if (x["net_upload"].is<float>())   id(hsr_net_upload)   = x["net_upload"].as<float>();
+          else                               id(hsr_net_upload)   = NAN;
+          if (x["net_download"].is<float>()) id(hsr_net_download) = x["net_download"].as<float>();
+          else                               id(hsr_net_download) = NAN;
+          if (x["proxy_online"].is<float>())   id(hsr_proxy_online) = (int8_t) x["proxy_online"].as<float>();
+          else                                 id(hsr_proxy_online) = -1;
+          if (x["github_latency"].is<float>()) id(hsr_github_latency) = x["github_latency"].as<float>();
+          else                                 id(hsr_github_latency) = NAN;
+
+  on_message:
+    # ---------- 下行：ASR 指令（远程可发，走与串口 ASR 相同的调度）----------
+    #   发 esphome/ha-smart-remote/cmd/asr，payload 为指令原文（PAGE_HOME / LIGHT_ON 等）
+    - topic: ${topic_cmd}/asr
+      qos: 1
+      then:
+        - script.execute:
+            id: hsr_asr_dispatch
+            asrtext: !lambda 'return x;'
+    # ---------- 下行：通知（QoS1，不 retain）----------
+    # 载荷支持 JSON {title,message,ts}，也支持纯文本；入库走 8 槽环形缓冲
+    - topic: ${topic_cmd}/notify
+      qos: 1
+      then:
+        - lambda: |-
+            std::string nt, nm;
+            uint32_t nts = 0;
+            bool parsed = false;
+            if (!x.empty() && x[0] == '{') {
+              parsed = esphome::json::parse_json(x, [&](JsonObject r) -> bool {
+                if (r["title"].is<const char *>())   nt = r["title"].as<const char *>();
+                if (r["message"].is<const char *>()) nm = r["message"].as<const char *>();
+                if (r["text"].is<const char *>())    nm = r["text"].as<const char *>();
+                if (r["body"].is<const char *>())    nm = r["body"].as<const char *>();
+                if (!r["ts"].isNull()) {
+                  const unsigned long long raw = r["ts"].as<unsigned long long>();
+                  nts = static_cast<uint32_t>(raw > 100000000000ULL ? raw / 1000 : raw);
+                }
+                return true;
+              });
+            }
+            if (!parsed || (nt.empty() && nm.empty())) { nt.clear(); nm = x; }
+            if (nt.empty() && nm.empty()) return;
+            ns_notify::push(nt, nm, nts);
+            ESP_LOGI("hsr_notify", "入列 共%d条 未读%d条", ns_notify::count, ns_notify::unread);
+        - script.execute: hsr_notify_refresh
+
+    # ---------- 下行：声音反馈（本地 wav 播报，外出 TTS 不可达时由 NR 下发）----------
+    #   发 esphome/ha-smart-remote/cmd/ack，payload: ding / notify / alarm（其它值按 ding）
+    #   走 announcement 管道（不打断媒体播放），纯本地解码，不依赖 HA 在线
+    #   关键：提示音仅 0.27~0.72s，短于 1s 功放巡检周期，靠巡检拉高 SD 会漏掉 →
+    #         由 hsr_play_ack 脚本先主动开功放再播，播完延时关，不依赖巡检
+    - topic: ${topic_cmd}/ack
+      qos: 1
+      then:
+        - script.execute:
+            id: hsr_play_ack
+            ack: !lambda 'return x;'
+
+    # ---------- 下行：屏自身 5 项设置（全部 retain，重启以 HA 为准）----------
+    - topic: ${topic_cmd}/light
+      qos: 1
+      then:
+        - lambda: |-
+            const bool on = (x == "ON" || x == "on" || x == "1");
+            if (on) {
+              if (id(hsr_screen_off)) {
+                id(wake_screen).execute();
+              } else {
+                auto call = id(lcd_backlight).turn_on();
+                call.set_brightness(id(hsr_saved_brightness));
+                call.perform();
+              }
+            } else {
+              id(sleep_screen).execute();
+            }
+        - script.execute: hsr_pub_state
+
+    - topic: ${topic_cmd}/bright
+      qos: 1
+      then:
+        - lambda: |-
+            auto v = esphome::parse_number<float>(x);
+            if (!v.has_value()) return;
+            auto call = id(hsr_brightness).make_call();
+            call.set_value(*v);
+            call.perform();
+        - script.execute: hsr_pub_state
+
+    - topic: ${topic_cmd}/sleep
+      qos: 1
+      then:
+        - lambda: |-
+            auto v = esphome::parse_number<float>(x);
+            if (!v.has_value()) return;
+            auto call = id(hsr_sleep_timeout).make_call();
+            call.set_value(*v);
+            call.perform();
+        - script.execute: hsr_pub_state
+
+    - topic: ${topic_cmd}/autosleep
+      qos: 1
+      then:
+        - lambda: |-
+            const bool on = (x == "ON" || x == "on" || x == "1");
+            if (on) id(hsr_auto_sleep).turn_on();
+            else    id(hsr_auto_sleep).turn_off();
+        - script.execute: hsr_pub_state
+
+# ==========================================================
+# 全局状态：UI 状态 + 下行数据帧落地 + 控件本地数值
+# ==========================================================
+globals:
+  - id: lvgl_ready
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: hsr_touch_active
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  # WiFi 连接状态（首页 WIFI 图标联动）
+  - id: hsr_wifi_connected
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  # 顶栏天气中文（固件侧兜底映射，避免 HA 未重载时显示英文 cloudy）
+  - id: hsr_weather_cn
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: hsr_screen_off
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: hsr_saved_brightness
+    type: float
+    restore_value: false
+    initial_value: '0.80'
+  - id: hsr_last_touch_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: hsr_hold_until
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: hsr_data_last_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  # 环境页（下行数据帧）
+  - id: env_temp_in
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: env_humidity
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: env_pm25
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: env_temp_out
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: env_weather_temp
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: env_energy
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: env_online
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: env_weather
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: st_scene
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: sc_motion_on
+    type: float
+    restore_value: false
+    initial_value: '0'
+  # 感应 4 路逐路状态（数据帧 mo1..mo4；1=on 0=off NAN=未知）
+  # 路1=次卧感应 路2=房间感应(次卧第二路) 路3=主卧感应 路4=书房感应
+  - id: sc_mo1
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: sc_mo2
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: sc_mo3
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: sc_mo4
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  # 场景页新增两键状态：电视开关 / 窗帘自动（数据帧 sc_tv / sc_cau）
+  - id: sc_tv
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: sc_cau
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: st_light_on
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: st_cover_pos
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: st_climate_temp
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: st_climate_mode
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  # 二三级图标状态（灯/帘/空调逐台，HA 数据帧下发 1=开 0=关）
+  - id: dev_l1
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_l2
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_l3
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_l4
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_l5
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_l6
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_c1
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_c2
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_c3
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_c4
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_c5
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_c6
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_a1
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_a2
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_a3
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_a4
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  # 空调运行模式码（数据帧 am1..am4，按 dev_a1..4 实体顺序）：0=off 1=cool 2=heat 3=其他 -1=未知
+  - id: ac_md1
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: ac_md2
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: ac_md3
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: ac_md4
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  # 空调自带室温（数据帧 at1..at4，climate current_temperature 属性；NAN=无值显示 --）
+  - id: ac_rt1
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ac_rt2
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ac_rt3
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ac_rt4
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  # 空调风速档（屏端本地乐观）：0=静音 1=低档 2=中档 3=高档；按键按 静音→低→中→高 循环，初始静音
+  - id: hsr_ac_fan
+    type: int
+    restore_value: false
+    initial_value: '0'
+  # 灯光二级房间卡长按标志：on_press 清零、on_long_press 置位、on_click 据此跳过切页
+  # （LVGL 长按释放后仍会触发 on_click，必须拦截，否则长按关灯会误入三级页）
+  - id: hsr_light_longpress
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  # 阳台晾衣架短按三步循环：-1=待机(未操作) 0=上升 1=下降 2=暂停
+  # 图标/配色随该值即时反馈（见 page_light.yaml 的 hsr_balcony_refresh）
+  - id: hsr_airer_step
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  # 三级页当前选中的设备（二级列表点选时写入，三级页据此发 state/set）
+  - id: hsr_target_entity
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: hsr_target_name
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  # 灯光三级页：当前房间灯格子表（二级点选时由 hsr_light_fill_room 填充）
+  # 每格 1-2 盏灯：e2 为空表示单灯；i1/i2 是 hsr_lg 里的状态下标（i2<0 表示单灯）
+  - id: hsr_cell_cnt
+    type: int
+    restore_value: false
+    initial_value: '0'
+  - id: hsr_cell_names
+    type: 'std::vector<std::string>'
+    restore_value: false
+    initial_value: 'std::vector<std::string>()'
+  - id: hsr_cell_e1
+    type: 'std::vector<std::string>'
+    restore_value: false
+    initial_value: 'std::vector<std::string>()'
+  - id: hsr_cell_e2
+    type: 'std::vector<std::string>'
+    restore_value: false
+    initial_value: 'std::vector<std::string>()'
+  - id: hsr_cell_i1
+    type: 'std::vector<int>'
+    restore_value: false
+    initial_value: 'std::vector<int>()'
+  - id: hsr_cell_i2
+    type: 'std::vector<int>'
+    restore_value: false
+    initial_value: 'std::vector<int>()'
+  - id: hsr_cell_icons
+    type: 'std::vector<std::string>'
+    restore_value: false
+    initial_value: 'std::vector<std::string>()'
+  # 24 盏灯的开/关状态（下行数据帧 lg0..lg23，顺序与 hsr_light_fill_room 表一致）
+  - id: hsr_lg
+    type: 'std::vector<float>'
+    restore_value: false
+    initial_value: 'std::vector<float>(24, 0.0f)'
+  # 当前进入的窗帘在 dev_c1..dev_c6 里的下标（0-based，-1=未选）
+  # 二级卡顺序与 dev_c 槽位不一致，点卡时按实体写入正确下标，详见 page_curtain
+  - id: hsr_target_idx
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  # 窗帘命令态：opening / closing / stopped，空串=无进行中命令（15 秒后自动回落）
+  - id: hsr_curtain_cmd
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: hsr_curtain_cmd_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: hsr_climate_temp
+    type: int
+    restore_value: false
+    initial_value: '26'
+  - id: hsr_media_volume
+    type: int
+    restore_value: false
+    initial_value: '50'
+  # 音乐播放状态（下行数据帧回灌）
+  - id: media_state
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: media_title
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  # 概览页（家居页移植）下行数据帧字段，占位实体取不到值时保持 NAN / 空串
+  - id: ov_stock_chg
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_family
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_guest
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_phone
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_voice
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_car_a
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_car_b
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_light_on
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_light_all
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_curtain_closed
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_curtain_all
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_climate_on
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_climate_all
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_appliance_on
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_appliance_all
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_voltage
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_water
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_gas
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_dev_a_online
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_dev_b_online
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_stock
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: ov_mode
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: ov_activity
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: ov_parking
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: ov_dev_a_name
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: ov_dev_b_name
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  # ---- 信息页（家居/网络/系统）专用数据帧字段 ----
+  - id: hsr_fan1_rpm
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_fan2_rpm
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_fan1_speed
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_fan2_speed
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_temp_front
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_temp_back
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_external_ip
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: hsr_wan_uptime
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_device_ctrl
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_terminal_count
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_low_battery
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  # 网络运行四行：上传/下载（实体单位为 KiB/s，屏上按 KB/s 显示）、代理在线、GitHub 延迟
+  - id: hsr_net_upload
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_net_download
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_proxy_online
+    type: int8_t
+    restore_value: false
+    initial_value: '-1'
+  - id: hsr_github_latency
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_nas_cpu
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_nas_mem
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_nas_download
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_nas_upload
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_screen_bright
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_voice_broadcast
+    type: int8_t
+    restore_value: false
+    initial_value: '-1'
+  - id: hsr_wan_status
+    type: int8_t
+    restore_value: false
+    initial_value: '-1'
+  - id: hsr_fan_in_switch
+    type: int8_t
+    restore_value: false
+    initial_value: '-1'
+  - id: hsr_fan_out_switch
+    type: int8_t
+    restore_value: false
+    initial_value: '-1'
+  - id: hsr_gas_today
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_water_pressure
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_voltage
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_xuanyi_dist
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_byd_dist
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_stock_chg
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_home_mode
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: hsr_activity_log
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: hsr_parking_status
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: hsr_mode_volume
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  # 信息页 template sensor 数据源（与 ov_*/env_* 同源，双写）
+  - id: hsr_current_page
+    type: uint8_t
+    restore_value: false
+    initial_value: '0'
+  - id: hsr_asr_count
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  # 信息页卡片配色（默认石墨色；8 档可选，由 HA 下拉实体下发）
+  - id: hsr_bg_dash
+    type: uint32_t
+    restore_value: true
+    initial_value: '0x1E1E1E'
+  - id: hsr_bg_net
+    type: uint32_t
+    restore_value: true
+    initial_value: '0x1E1E1E'
+  - id: hsr_bg_sys
+    type: uint32_t
+    restore_value: true
+    initial_value: '0x1E1E1E'
+  - id: hsr_family_home
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_guest_visit
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_phone_online
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_server_count
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_gateway_count
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_ap_count
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_router_count
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_light_on
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_light_all
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_curtain_closed
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_curtain_all
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_climate_on
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_climate_all
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_equipment_on
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_equipment_all
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_weather_temp
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_outdoor_temp
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_energy_today
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_temp_in
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_temp_out
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: hsr_weather
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: hsr_stock
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: hsr_time_text
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: hsr_device_a_online
+    type: int8_t
+    restore_value: false
+    initial_value: '-1'
+  - id: hsr_device_b_online
+    type: int8_t
+    restore_value: false
+    initial_value: '-1'
+  - id: hsr_device_a_name
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: hsr_device_b_name
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+
+text_sensor:
+  - platform: wifi_info
+    ip_address:
+      id: wifi_ip_address
+      name: "IP Address"
+    mac_address:
+      name: "MAC Address"
+    ssid:
+      id: wifi_ssid_sensor
+      name: "WiFi SSID"
+    bssid:
+      name: "WiFi BSSID"
+
+# 本机 5 项设置（cmd/* 下发到这里，状态由 hsr_pub_state 回发）
+  # ==========================================================
+  # 以下为 MQTT 数据帧落地的 template 文本传感器
+  # ==========================================================
+  # time_text
+  - platform: template
+    id: ha_time_text
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return { id(hsr_time_text) };
+  # external_ip
+  - platform: template
+    id: net_external_ip
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return { id(hsr_external_ip) };
+  # weather
+  - platform: template
+    id: ha_weather
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return { id(hsr_weather) };
+  # stock
+  - platform: template
+    id: ha_stock
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return { id(hsr_stock) };
+  # home_mode
+  - platform: template
+    id: ha_home_mode
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return { id(hsr_home_mode) };
+  # activity_log
+  - platform: template
+    id: ha_activity_log
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return { id(hsr_activity_log) };
+  # parking_status
+  - platform: template
+    id: ha_parking_status
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return { id(hsr_parking_status) };
+
+# ==========================================================
+# 信息页三态开关传感器（从帧 globals 派生）
+# ==========================================================
+  # ASR 语音指令（v2.3，天问 ASR-PRO）
+  # ----------------------------------------------------------
+  #   ASR-PRO 每个识别词输出一行固定字符串（\r\n 结尾，115200），
+  #   天问Block 端用「串口0 打印字符串(换行)」积木，指令表：
+  #     LISTEN                     唤醒词识别到 → 唤醒背光
+  #     PAGE_HOME / PAGE_NET / PAGE_SYS / PAGE_NOTIFY   切页（同菜单导航）
+  #     SCREEN_SLEEP               熄屏
+  #     LIGHT_ON / LIGHT_OFF       全屋灯开/关
+  #     CURTAIN_OPEN / CURTAIN_CLOSE / CURTAIN_STOP     窗帘
+  #     AC_ON / AC_OFF             空调
+  #     QUERY_WEATHER / QUERY_BATTERY   查询天气/电量（HA 侧 TTS）
+  #   本实体设为 internal，不通过 Native API 暴露给 HA（外网连不上）；
+  #   指令由调度脚本统一发 MQTT esphome/ha-smart-remote/asr，HA 侧 MQTT 实体
+  #   sensor.ha_smart_remote_mqtt_asr_cmd 接收，NR / 自动化只订阅这一个数据源。
+  #   注：串口0 的系统日志杂散行匹配不到任何指令，天然忽略。
+  # ==========================================================
+  - platform: uart_read_line_sensor
+    id: asr_cmd
+    name: "ASR CMD"
+    icon: mdi:account-voice
+    internal: true   # 不通过 Native API 暴露：HA 里只保留 MQTT 版 ASR CMD（外网可用），NR 单一数据源
+    uart_id: asr_uart
+    # 与 ESP-ASR-Speaker 一致：不过滤，原始行直接进实体；匹配不上的行在调度 script 里被忽略
+    on_value:
+      then:
+        # 串口与 MQTT 远程入口共用同一套指令处理逻辑
+        - script.execute:
+            id: hsr_asr_dispatch
+            asrtext: !lambda 'return x;'
+
+# ==========================================================
+number:
+  - platform: template
+    id: hsr_brightness
+    name: "Brightness"
+    icon: mdi:brightness-percent
+    min_value: 10
+    max_value: 100
+    step: 5
+    initial_value: 80
+    optimistic: true
+    unit_of_measurement: "%"
+    set_action:
+      - lambda: |-
+          id(hsr_saved_brightness) = x / 100.0f;
+          if (!id(hsr_screen_off)) {
+            auto call = id(lcd_backlight).turn_on();
+            call.set_brightness(id(hsr_saved_brightness));
+            call.perform();
+          }
+      - script.execute: hsr_pub_state
+  - platform: template
+    id: hsr_sleep_timeout
+    name: "Sleep Timeout"
+    icon: mdi:timer-outline
+    min_value: 15
+    max_value: 900
+    step: 5
+    initial_value: 60
+    optimistic: true
+    unit_of_measurement: "s"
+
+switch:
+  # 功放使能（MAX98357A SD 脚）：拉低 = 功放关断，空闲 3s 自动关，省电
+  #   ESPHome i2s_audio speaker 本身不管理 SD 脚，必须在这里显式控制，
+  #   否则会出现「媒体播放器显示播放中但喇叭没声音」。
+  - platform: gpio
+    id: hsr_amp_sd
+    internal: true
+    pin: GPIO21
+    restore_mode: ALWAYS_OFF
+
+  - platform: template
+    id: hsr_auto_sleep
+    name: "Auto Sleep"
+    icon: mdi:sleep
+    optimistic: true
+    # 默认打开且重启保持（不写 restore_mode 时 template switch 重启一律回 OFF）
+    restore_mode: ALWAYS_ON
+
+interval:
+  # 心跳：30s 发一次脉冲（HA 侧 Heartbeat 实体 last_updated 据此观察）
+  #   在线判定走 MQTT LWT（status online/offline），不依赖此周期
+  - interval: 30s
+    then:
+      - mqtt.publish:
+          topic: ${topic_state}/heartbeat
+          qos: 1
+          payload: "1"
+
+  # 功放 SD 脚自动管理：speaker.is_running() 为真时拉高，停播 3s 后拉低。
+  #   不用 media_player 的 on_turn_on/off（play_media 不触发），只认真实播放状态。
+  - interval: 1s
+    then:
+      - lambda: |-
+          static bool amp_on = false;
+          static uint32_t amp_idle_ms = 0;
+          const bool busy = id(hsr_spk_out).is_running();
+          if (busy) {
+            amp_idle_ms = 0;
+            if (!amp_on) {
+              id(hsr_amp_sd).turn_on();
+              amp_on = true;
+            }
+          } else if (amp_on) {
+            if (amp_idle_ms == 0) {
+              amp_idle_ms = millis();
+            } else if (millis() - amp_idle_ms > 3000) {
+              id(hsr_amp_sd).turn_off();
+              amp_on = false;
+              amp_idle_ms = 0;
+            }
+          }
+script:
+  # 本地提示音播报（外出 TTS 不可达时的反馈）
+  #   提示音仅 0.27~0.72s，短于 1s 功放巡检周期，靠巡检拉高 SD 会整段漏掉 →
+  #   这里主动开功放 → 播放 → 播完关功放，确保短音也能出声。
+  - id: hsr_play_ack
+    mode: restart
+    parameters:
+      ack: string
+    then:
+      - switch.turn_on: hsr_amp_sd
+      - if:
+          condition:
+            lambda: 'return ack.find("notify") != std::string::npos;'
+          then:
+            - media_player.speaker.play_on_device_media_file:
+                media_file: snd_notify
+                announcement: true
+      - if:
+          condition:
+            lambda: 'return ack.find("alarm") != std::string::npos;'
+          then:
+            - media_player.speaker.play_on_device_media_file:
+                media_file: snd_alarm
+                announcement: true
+      - if:
+          condition:
+            lambda: 'return ack.find("notify") == std::string::npos && ack.find("alarm") == std::string::npos;'
+          then:
+            - media_player.speaker.play_on_device_media_file:
+                media_file: snd_ding
+                announcement: true
+      # 等播报结束再关功放（短音约 0.3~0.7s，留 0.3s 余量）
+      - delay: 1s
+      - switch.turn_off: hsr_amp_sd
+
+  # ASR 指令统一调度：串口 ASR-PRO 与 MQTT 远程入口共用同一套逻辑
+  #   远程发 esphome/ha-smart-remote/cmd/asr，payload 为指令原文（如 PAGE_HOME / LIGHT_ON）
+  - id: hsr_asr_dispatch
+    mode: restart
+    parameters:
+      asrtext: string
+    then:
+      # --- 全量上报 MQTT（esphome/ha-smart-remote/asr）：
+      #     Native API 带出门会断，MQTT 是外出时唯一可用通道；
+      #     不过滤任何行：asrpro:idle / asrpro:listening / 真实指令全部上报，
+      #     ASR CMD 实体完整呈现语音交互过程（用户 2026-11-30 确认不过滤）---
+      - if:
+          condition:
+            lambda: 'return asrtext.find_first_not_of(" \r\n\t") != std::string::npos;'
+          then:
+            - mqtt.publish:
+                topic: esphome/ha-smart-remote/asr
+                payload: !lambda 'return asrtext;'
+                qos: 1
+      # --- 唤醒词：点亮屏幕（兼容音箱格式 asrpro:listening 与标准 LISTEN） ---
+      - if:
+          condition:
+            lambda: 'return asrtext == "LISTEN" || asrtext.find("LISTEN") != std::string::npos || asrtext.find("listening") != std::string::npos;'
+          then:
+            - if:
+                condition:
+                  lambda: 'return id(hsr_screen_off) && id(lvgl_ready);'
+                then:
+                  - script.execute: wake_screen
+      # --- 切页（熄屏时先唤醒再切） ---
+      - if:
+          condition:
+            lambda: 'return asrtext == "PAGE_HOME";'
+          then:
+            - if:
+                condition:
+                  lambda: 'return id(hsr_screen_off) && id(lvgl_ready);'
+                then:
+                  - script.execute: wake_screen
+            - if:
+                condition:
+                  lambda: 'return id(lvgl_ready);'
+                then:
+                  - lvgl.page.show: dashboard_page
+      - if:
+          condition:
+            lambda: 'return asrtext == "PAGE_NET";'
+          then:
+            - if:
+                condition:
+                  lambda: 'return id(hsr_screen_off) && id(lvgl_ready);'
+                then:
+                  - script.execute: wake_screen
+            - if:
+                condition:
+                  lambda: 'return id(lvgl_ready);'
+                then:
+                  - lvgl.page.show: network_page
+      - if:
+          condition:
+            lambda: 'return asrtext == "PAGE_SYS";'
+          then:
+            - if:
+                condition:
+                  lambda: 'return id(hsr_screen_off) && id(lvgl_ready);'
+                then:
+                  - script.execute: wake_screen
+            - if:
+                condition:
+                  lambda: 'return id(lvgl_ready);'
+                then:
+                  - lvgl.page.show: system_page
+      - if:
+          condition:
+            lambda: 'return asrtext == "PAGE_NOTIFY";'
+          then:
+            - if:
+                condition:
+                  lambda: 'return id(hsr_screen_off) && id(lvgl_ready);'
+                then:
+                  - script.execute: wake_screen
+            - if:
+                condition:
+                  lambda: 'return id(lvgl_ready);'
+                then:
+                  - lvgl.page.show: notify_page
+      # --- 熄屏 ---
+      - if:
+          condition:
+            lambda: 'return asrtext == "SCREEN_SLEEP";'
+          then:
+            - script.execute: sleep_screen
+
+  # 信息页背景色：按 page 参数把画面底色/卡片底色刷成当前配色
+  #   page: 0=家居 1=网络 2=系统
+  - id: hsr_apply_bg
+    mode: restart
+    parameters:
+      page: int
+    then:
+      - lambda: |-
+          if (!id(lvgl_ready)) return;
+          lv_obj_t* scr = (page == 0) ? id(dashboard_page)->obj
+                        : ((page == 1) ? id(network_page)->obj
+                        : id(system_page)->obj);
+          if (scr == nullptr) return;
+          uint32_t c = (page == 0) ? id(hsr_bg_dash)
+                     : ((page == 1) ? id(hsr_bg_net) : id(hsr_bg_sys));
+          // 通道钳制 0xFE，防纯白误填
+          uint32_t r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+          if (r > 0xFE) r = 0xFE;
+          if (g > 0xFE) g = 0xFE;
+          if (b > 0xFE) b = 0xFE;
+          const uint32_t card = (r << 16) | (g << 8) | b;
+          const uint32_t gap  = ((r/2) << 16) | ((g/2) << 8) | (b/2);
+          lv_obj_set_style_bg_color(scr, lv_color_hex(gap), 0);
+          // 返回箭头按钮保持固定蓝底，不随配色刷新
+          lv_obj_t* backs[] = { id(hsr_back_dash),
+                                id(hsr_back_net),
+                                id(hsr_back_sys) };
+          const uint32_t n = lv_obj_get_child_count(scr);
+          for (uint32_t i = 0; i < n; i++) {
+            lv_obj_t* ch = lv_obj_get_child(scr, i);
+            if (ch == nullptr || lv_obj_get_height(ch) <= 5) continue;
+            bool is_back = false;
+            for (lv_obj_t* b : backs) if (ch == b) { is_back = true; break; }
+            if (is_back) continue;
+            lv_obj_set_style_bg_color(ch, lv_color_hex(card), 0);
+          }
+
+  # 统一的上行控制请求出口：UI 按钮只需传 entity / service / data
+  # 载荷 {"entity":"light.ke_ting","service":"light/toggle","data":{}}
+  # HA 侧 ha/hsr_control_bridge.yaml 订阅并做服务与实体白名单校验
+  - id: hsr_set
+    parameters:
+      entity: string
+      service: string
+      data: string
+    then:
+      - mqtt.publish:
+          topic: ${topic_state}/set
+          qos: 1
+          payload: !lambda |-
+            char b[320];
+            snprintf(b, sizeof(b),
+                     "{\"entity\":\"%s\",\"service\":\"%s\",\"data\":%s}",
+                     entity.c_str(), service.c_str(), data.c_str());
+            return std::string(b);
+
+  # 5 项设置的当前值回发（retain），HA 面板实时跟随
+  - id: hsr_pub_state
+    mode: restart
+    then:
+      - mqtt.publish:
+          topic: ${topic_state}/status
+          retain: true
+          qos: 1
+          payload: !lambda |-
+            char b[192];
+            snprintf(b, sizeof(b),
+                     "{\"light\":%s,\"bright\":%d,\"sleep\":%d,"
+                     "\"autosleep\":%s}",
+                     id(hsr_screen_off) ? "false" : "true",
+                     (int) (id(hsr_saved_brightness) * 100.0f + 0.5f),
+                     (int) id(hsr_sleep_timeout).state,
+                     id(hsr_auto_sleep).state ? "true" : "false");
+            return std::string(b);
+
+  - id: sleep_screen
+    mode: single
+    then:
+      - lambda: |-
+          float b = id(lcd_backlight).remote_values.get_brightness();
+          if (b <= 0.01f) b = id(hsr_saved_brightness);
+          id(hsr_saved_brightness) = b;
+          id(hsr_screen_off) = true;
+      - light.turn_off: lcd_backlight
+
+  - id: wake_screen
+    mode: single
+    then:
+      - lambda: |-
+          uint32_t hold = 15000;
+          const uint32_t tmo = (uint32_t) (id(hsr_sleep_timeout).state * 1000.0f);
+          if (tmo > 0 && tmo < hold) hold = tmo;
+          id(hsr_hold_until) = millis() + hold;
+          id(hsr_screen_off) = false;
+          id(hsr_last_touch_ms) = millis();
+      - light.turn_on:
+          id: lcd_backlight
+          brightness: !lambda 'return id(hsr_saved_brightness);'
+
+
+# ==========================================================
+# 信息页数据传感器：从 MQTT 帧 globals 派生的内部 template sensor
+# （家居/网络/系统页读取这些 sensor 的 state / has_state）
+# ==========================================================
+sensor:
+  # ---- 本机传感器 ----
+  - platform: debug
+    loop_time:
+      id: loop_time_sensor
+      name: "Loop Time"
+  - platform: uptime
+    id: uptime_sensor
+    name: "Uptime"
+    unit_of_measurement: "s"
+    update_interval: 60s
+  - platform: wifi_signal
+    id: wifi_rssi
+    name: "WiFi RSSI"
+    update_interval: 60s
+  # ==========================================================
+  # 以下为 MQTT 数据帧落地的 template 传感器
+  # ==========================================================
+  # fan1_rpm
+  - platform: template
+    id: ha_fan1_rpm
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_fan1_rpm);
+  # fan2_rpm
+  - platform: template
+    id: ha_fan2_rpm
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_fan2_rpm);
+  # fan1_speed
+  - platform: template
+    id: ha_fan1_speed
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_fan1_speed);
+  # fan2_speed
+  - platform: template
+    id: ha_fan2_speed
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_fan2_speed);
+  # temp_front
+  - platform: template
+    id: ha_temp_front
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_temp_front);
+  # temp_back
+  - platform: template
+    id: ha_temp_back
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_temp_back);
+  # temp_in
+  - platform: template
+    id: ha_temp_in
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_temp_in);
+  # temp_out
+  - platform: template
+    id: ha_temp_out
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_temp_out);
+  # family_home
+  - platform: template
+    id: ha_family_home
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_family_home);
+  # guest_visit
+  - platform: template
+    id: ha_guest_visit
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_guest_visit);
+  # phone_online
+  - platform: template
+    id: ha_phone_online
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_phone_online);
+  # server_count
+  - platform: template
+    id: ha_server_count
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_server_count);
+  # gateway_count
+  - platform: template
+    id: ha_gateway_count
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_gateway_count);
+  # ap_count
+  - platform: template
+    id: ha_ap_count
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_ap_count);
+  # router_count（TPLINK_GUARD 路由在线数）
+  - platform: template
+    id: ha_router_count
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_router_count);
+  # light_on
+  - platform: template
+    id: ha_light_on
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_light_on);
+  # curtain_closed
+  - platform: template
+    id: ha_curtain_closed
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_curtain_closed);
+  # climate_on
+  - platform: template
+    id: ha_climate_on
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_climate_on);
+  # equipment_on
+  - platform: template
+    id: ha_equipment_on
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_equipment_on);
+  # weather_temp
+  - platform: template
+    id: ha_weather_temperature
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_weather_temp);
+  # outdoor_temp
+  - platform: template
+    id: outdoor_temperature
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_outdoor_temp);
+  # energy_today
+  - platform: template
+    id: ha_energy_today
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_energy_today);
+  # gas_today
+  - platform: template
+    id: ha_gas_today
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_gas_today);
+  # xuanyi_dist（轩逸距离 km）
+  - platform: template
+    id: ha_xuanyi_dist
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_xuanyi_dist);
+  # byd_dist（比亚迪距离 km）
+  - platform: template
+    id: ha_byd_dist
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_byd_dist);
+  # mode_volume（居家模式音量百分比，如 65）
+  - platform: template
+    id: ha_mode_volume
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_mode_volume);
+  # voltage
+  - platform: template
+    id: ha_voltage
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_voltage);
+  # water_pressure
+  - platform: template
+    id: ha_water_pressure
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_water_pressure);
+  # wan_uptime
+  - platform: template
+    id: net_wan_uptime
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_wan_uptime);
+  # asr_count
+  - platform: template
+    id: ha_asr_count
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_asr_count);
+  # device_ctrl
+  - platform: template
+    id: ha_device_ctrl
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_device_ctrl);
+  # terminal_count
+  - platform: template
+    id: ha_terminal_count
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_terminal_count);
+  # low_battery
+  - platform: template
+    id: ha_low_battery
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_low_battery);
+  # nas_cpu
+  - platform: template
+    id: ha_nas_cpu
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_nas_cpu);
+  # nas_mem
+  - platform: template
+    id: ha_nas_mem
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_nas_mem);
+  # screen_bright
+  - platform: template
+    id: ha_screen_brightness
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_screen_bright);
+  # nas_download
+  - platform: template
+    id: ha_nas_download
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_nas_download);
+  # nas_upload
+  - platform: template
+    id: ha_nas_upload
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_nas_upload);
+  # stock_chg（上证涨跌幅：>0 涨红 / <0 跌绿 / =0 平白 / NAN 无数据灰）
+  # 注意：必须是 float 传感器（放在 sensor: 段），text_sensor 返回 std::string，
+  #       页面要的是数值比较，放错段会编译报 could not convert 'float' 错误。
+  - platform: template
+    id: ha_stock_chg
+    internal: true
+    update_interval: 2s
+    lambda: |-
+      if (id(hsr_data_last_ms) == 0) return {};
+      return id(hsr_stock_chg);
+
+
+binary_sensor:
+  # device_a_online（通用槽位：任意 binary_sensor，名称由 HA 下发）
+  - platform: template
+    id: ha_device_a_online
+    internal: true
+    lambda: |-
+      // 三态：-1 表示 HA 侧实体不存在/无数据，此时不发布（保持 has_state=false）
+      if (id(hsr_data_last_ms) == 0 || id(hsr_device_a_online) < 0) return {};
+      return id(hsr_device_a_online) != 0;
+  # device_b_online
+  - platform: template
+    id: ha_device_b_online
+    internal: true
+    lambda: |-
+      // 三态：-1 表示 HA 侧实体不存在/无数据，此时不发布（保持 has_state=false）
+      if (id(hsr_data_last_ms) == 0 || id(hsr_device_b_online) < 0) return {};
+      return id(hsr_device_b_online) != 0;
+  # wan_status
+  - platform: template
+    id: net_wan_status
+    internal: true
+    lambda: |-
+      // 三态：-1 表示 HA 侧实体不存在/无数据，此时不发布（保持 has_state=false）
+      if (id(hsr_data_last_ms) == 0 || id(hsr_wan_status) < 0) return {};
+      return id(hsr_wan_status) != 0;
+  # voice_broadcast
+  - platform: template
+    id: ha_voice_broadcast
+    internal: true
+    lambda: |-
+      // 三态：-1 表示 HA 侧实体不存在/无数据，此时不发布（保持 has_state=false）
+      if (id(hsr_data_last_ms) == 0 || id(hsr_voice_broadcast) < 0) return {};
+      return id(hsr_voice_broadcast) != 0;
+  # fan_in_switch
+  - platform: template
+    id: ha_fan_in_switch
+    internal: true
+    lambda: |-
+      // 三态：-1 表示 HA 侧实体不存在/无数据，此时不发布（保持 has_state=false）
+      if (id(hsr_data_last_ms) == 0 || id(hsr_fan_in_switch) < 0) return {};
+      return id(hsr_fan_in_switch) != 0;
+  # fan_out_switch
+  - platform: template
+    id: ha_fan_out_switch
+    internal: true
+    lambda: |-
+      // 三态：-1 表示 HA 侧实体不存在/无数据，此时不发布（保持 has_state=false）
+      if (id(hsr_data_last_ms) == 0 || id(hsr_fan_out_switch) < 0) return {};
+      return id(hsr_fan_out_switch) != 0;
+
+# ==========================================================
+# ASR-PRO 语音指令（串口按行接收，指令表见 hardware/天问ASR-PRO接入方案.md）
+#   唤醒词 / 切页 / 熄屏 / 控制查询类，控制查询原样转发到 HA。
+# ==========================================================
+  # ==========================================================
+# ASR-PRO 唤醒 GPIO（PA0 输出高脉冲 → 唤醒背光；不接此线也不影响）
+# ==========================================================
+  # ----------------------------------------------------------
+  # ASR-PRO PA0 唤醒事件（v2.3，可选硬件通道）
+  #   ASR-PRO 识别到唤醒词时在 PA0 输出上电平脉冲 → 唤醒背光。
+  #   与 LISTEN 文本指令等效，两条通道并存互为冗余；
+  #   ASR-PRO 端没配 PA0 输出也不影响（引脚保持低电平）。
+  # ----------------------------------------------------------
+  - platform: gpio
+    id: asr_wake
+    internal: true
+    pin:
+      number: GPIO16
+      mode: INPUT_PULLDOWN
+    on_press:
+      - if:
+          condition:
+            lambda: 'return id(hsr_screen_off) && id(lvgl_ready);'
+          then:
+            - script.execute: wake_screen

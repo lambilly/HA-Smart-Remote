@@ -1,0 +1,66 @@
+<svg viewBox="0 0 680 560" width="100%" xmlns="http://www.w3.org/2000/svg" role="img">
+  <title>天问 ASR-PRO 接入 ESP32-S3 墙屏接线图</title>
+  <desc>ASR-PRO 通过串口1（PA2/PA3）与 ESP32-S3 通信，PA0 输出唤醒事件到 GPIO16，5V 由电源板直接供电，板载功放直推独立小喇叭。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <text class="th" x="50" y="48">天问 ASR-PRO 接入 ESP32-S3 墙屏 · 接线图</text>
+
+  <rect class="c-blue" x="50" y="80" width="200" height="250" rx="12" stroke="#185FA5" stroke-width="0.5"/>
+  <text class="th" x="150" y="104" text-anchor="middle" dominant-baseline="central">ESP32-S3 主控</text>
+  <text class="ts" x="150" y="122" text-anchor="middle" dominant-baseline="central">N16R8（墙屏）</text>
+  <circle cx="250" cy="140" r="3.5" fill="#185FA5"/>
+  <circle cx="250" cy="180" r="3.5" fill="#185FA5"/>
+  <circle cx="250" cy="220" r="3.5" fill="#3B6D11"/>
+  <circle cx="250" cy="280" r="3.5" fill="#444441"/>
+  <text class="ts" x="242" y="140" text-anchor="end" dominant-baseline="central" fill="#0C447C">GPIO16 (INT)</text>
+  <text class="ts" x="242" y="180" text-anchor="end" dominant-baseline="central" fill="#0C447C">GPIO17 (RX)</text>
+  <text class="ts" x="242" y="220" text-anchor="end" dominant-baseline="central" fill="#27500A">GPIO18 (TX)</text>
+  <text class="ts" x="242" y="280" text-anchor="end" dominant-baseline="central" fill="#444441">GND</text>
+
+  <rect class="c-teal" x="430" y="80" width="200" height="250" rx="12" stroke="#0F6E56" stroke-width="0.5"/>
+  <text class="th" x="530" y="104" text-anchor="middle" dominant-baseline="central">天问 ASR-PRO</text>
+  <text class="ts" x="530" y="122" text-anchor="middle" dominant-baseline="central">离线语音识别 · 串口0</text>
+  <circle cx="600" cy="80" r="3.5" fill="#A32D2D"/>
+  <text class="ts" x="600" y="70" text-anchor="middle" fill="#A32D2D">5V</text>
+  <circle cx="430" cy="140" r="3.5" fill="#854F0B"/>
+  <circle cx="430" cy="180" r="3.5" fill="#0F6E56"/>
+  <circle cx="430" cy="220" r="3.5" fill="#3B6D11"/>
+  <circle cx="430" cy="280" r="3.5" fill="#444441"/>
+  <text class="ts" x="438" y="140" dominant-baseline="central" fill="#633806">PA0 (事件输出)</text>
+  <text class="ts" x="438" y="180" dominant-baseline="central" fill="#085041">PB5 (UART0 TX)</text>
+  <text class="ts" x="438" y="220" dominant-baseline="central" fill="#27500A">PB6 (UART0 RX)</text>
+  <text class="ts" x="438" y="280" dominant-baseline="central" fill="#444441">GND</text>
+
+  <path d="M430 140 L250 140" fill="none" stroke="#854F0B" stroke-width="1.5" stroke-dasharray="5 4" marker-start="url(#arrow)"/>
+  <path d="M430 180 L250 180" fill="none" stroke="#185FA5" stroke-width="1.5" marker-start="url(#arrow)"/>
+  <path d="M250 220 L430 220" fill="none" stroke="#3B6D11" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text class="ts" x="340" y="132" text-anchor="middle" fill="#633806">唤醒事件（可选）</text>
+  <text class="ts" x="340" y="172" text-anchor="middle" fill="#0C447C">串口0 · 识别指令</text>
+  <text class="ts" x="340" y="212" text-anchor="middle" fill="#27500A">串口0 · 反馈应答</text>
+
+  <path d="M250 280 H270 V400" fill="none" stroke="#444441" stroke-width="2"/>
+  <path d="M430 280 H400 V400" fill="none" stroke="#444441" stroke-width="2"/>
+  <text class="ts" x="274" y="393" fill="#5F5E5A">GND</text>
+  <text class="ts" x="404" y="393" fill="#5F5E5A">GND</text>
+  <path d="M440 425 H636 V64 H600 V80" fill="none" stroke="#A32D2D" stroke-width="2"/>
+  <text class="ts" x="448" y="418" fill="#A32D2D">5V</text>
+
+  <path d="M490 330 V380" fill="none" stroke="#993C1D" stroke-width="1.5"/>
+  <path d="M550 330 V380" fill="none" stroke="#993C1D" stroke-width="1.5"/>
+  <text class="ts" x="520" y="324" text-anchor="middle" fill="#712B13">SPK+/SPK−</text>
+  <rect class="c-coral" x="450" y="380" width="160" height="60" rx="12" stroke="#993C1D" stroke-width="0.5"/>
+  <text class="th" x="530" y="404" text-anchor="middle" dominant-baseline="central">小喇叭 4Ω 3W</text>
+  <text class="ts" x="530" y="422" text-anchor="middle" dominant-baseline="central">板载功放直推</text>
+
+  <rect class="c-gray" x="240" y="400" width="200" height="50" rx="12" stroke="#5F5E5A" stroke-width="0.5"/>
+  <text class="th" x="340" y="420" text-anchor="middle" dominant-baseline="central">电源板 5V</text>
+  <text class="ts" x="340" y="438" text-anchor="middle" dominant-baseline="central">IP5306 VOUT / GND</text>
+
+  <text class="ts" x="50" y="478" fill="#5F5E5A">1. PB5/PB6 是 ASR-PRO 的串口0，与天问Block 烧录口共用；烧录前先拔下 ESP32 → PB6 这根线。</text>
+  <text class="ts" x="50" y="496" fill="#5F5E5A">2. 两侧 IO 均为 3.3V 电平，可直连，无需电平转换；波特率建议 115200。</text>
+  <text class="ts" x="50" y="514" fill="#5F5E5A">3. 回复音用 ASR-PRO 自己的小喇叭（板载功放直推）；不要与 MAX98357A 的扬声器共用。</text>
+  <text class="ts" x="50" y="532" fill="#5F5E5A">4. 5V 从电源板直接取电，勿从 ESP32 的 5V 脚借电（语音识别峰值电流较大）。</text>
+</svg>

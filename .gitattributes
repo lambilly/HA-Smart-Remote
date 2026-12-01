@@ -1,0 +1,18 @@
+# 统一换行：文本用 LF，二进制不转换
+* text=auto eol=lf
+
+*.stl binary
+*.png binary
+*.wav binary
+*.ttf binary
+*.jpg binary
+*.zip binary
+
+*.yaml text eol=lf
+*.yml text eol=lf
+*.md text eol=lf
+*.py text eol=lf
+*.h text eol=lf
+*.json text eol=lf
+*.html text eol=lf
+*.svg text eol=lf
