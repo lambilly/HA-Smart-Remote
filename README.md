@@ -165,6 +165,8 @@
 
 配套文档：[焊接接线指南](hardware/硬件焊接接线指南.md)、[屏幕规格要点](hardware/3.5寸屏幕规格要点（PCB设计用）.md)、[ASR-PRO 接入方案](hardware/天问ASR-PRO接入方案.md)。
 
+**KiCad 工程**：[`hardware/kicad/`](hardware/kicad/) —— KiCad 10 格式的模块级原理图（`HSR.kicad_sch`）与 80×56 底板布局（`HSR.kicad_pcb`），网表已验证与实机引脚表一致；不想装 KiCad 可直接看 [原理图 PDF](hardware/kicad/HSR_schematic.pdf) / [PCB 预览 SVG](hardware/kicad/HSR_pcb_preview.svg)。工程由 `case/scripts/gen_kicad.py` 生成——改引脚先改生成器再重新生成，PCB 只放了元件没有布铜线，在 KiCad 里按飞线自布。
+
 ---
 
 ## 快速开始

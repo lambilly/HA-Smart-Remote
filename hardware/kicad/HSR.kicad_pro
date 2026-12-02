@@ -1,0 +1,19 @@
+{
+  "board": { "design_settings": {}, "layer_presets": [], "viewports": [] },
+  "boards": [],
+  "cvpcb": { "equivalence_files": [] },
+  "libraries": { "pinned_footprint_libs": [], "pinned_symbol_libs": [] },
+  "meta": { "filename": "HSR.kicad_pro", "version": 3 },
+  "net_settings": { "classes": [ { "bus_width": 12.0, "clearance": 0.2,
+      "diff_pair_gap": 0.25, "diff_pair_via_gap": 0.25, "diff_pair_width": 0.2,
+      "line_style": 0, "microvia_size": 0.3, "pcb_color": "rgba(34, 139, 87, 0.9)",
+      "schematic_color": "rgba(194, 210, 43, 0.9)", "track_width": 0.25,
+      "via_diameter": 0.6, "via_drill": 0.3, "wire_width": 6.0 } ],
+    "meta": { "version": 3 }, "net_colors": null, "net_assignments": {} },
+  "pcbnew": { "last_paths": { "gencad": "", "step": "", "vrml": [] },
+    "page_layout_descr_file": "" },
+  "schematic": { "annotate_start_num": 0, "legacy_lib_dir": "",
+    "legacy_lib_list": [] },
+  "sheets": [ [ "HSR.kicad_sch", "Root" ] ],
+  "text_variables": {}
+}
