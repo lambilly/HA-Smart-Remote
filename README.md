@@ -248,8 +248,10 @@ homeassistant:
 ### 5. 语音（可选）
 
 1. 天问 ASR-PRO 按 [`hardware/天问ASR-PRO接入方案.md`](hardware/天问ASR-PRO接入方案.md) 接线与烧词条
-2. 导入 [`nr_flows/hsr_voice_feedback.json`](nr_flows/hsr_voice_feedback.json) 到 Node-RED 并部署
-3. 指令到实体的映射在 `ha/hsr_scripts.yaml` 与自动化里改
+2. 指令到实体的映射在 `ha/hsr_scripts.yaml` 与自动化里改
+
+唤醒反馈音由固件本地播放（收到 `LISTEN` 即响 ding.wav，与 Home Portal 同款逻辑），无需任何外部流或自动化；
+`cmd/ack` MQTT 主题保留为可选远程提示音入口（payload 含 `notify` / `alarm` 时播对应音效，其余播 ding）。
 
 指令集：`LISTEN`（唤醒）、`PAGE_HOME/NET/SYS/NOTIFY`（切页）、`SCREEN_SLEEP`（熄屏）由固件本地处理；
 `LIGHT_ON/OFF`、`CURTAIN_OPEN/CLOSE/STOP`、`AC_ON/OFF`、`QUERY_WEATHER`、`QUERY_BATTERY` 转发 HA 执行。
@@ -423,8 +425,7 @@ ha/                       HA packages（占位符版）+ 实体语义说明
 docs/                     架构说明、MQTT 接口
 hardware/                 接线总图、焊接指南、ASR 方案与接线图、屏幕规格
 case/                     3D 外壳：STL / 剖面图 / 生成脚本 / 设计笔记
-sounds/                   提示音：开机 ding / 通知 notify / 告警 alarm
-nr_flows/                 Node-RED 语音反馈流程
+sounds/                   提示音：ding（唤醒/默认反馈）/ notify（通知）/ alarm（告警）
 tools/                    脱密扫描、id/页面静态校验、实体回填
 ```
 

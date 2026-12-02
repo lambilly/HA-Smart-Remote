@@ -1360,11 +1360,15 @@ script:
                 topic: esphome/ha-smart-remote/asr
                 payload: !lambda 'return asrtext;'
                 qos: 1
-      # --- 唤醒词：点亮屏幕（兼容音箱格式 asrpro:listening 与标准 LISTEN） ---
+      # --- 唤醒词：响 ding + 点亮屏幕（兼容音箱格式 asrpro:listening 与标准 LISTEN） ---
+      #   反馈音由固件本地播（与 Home Portal 对齐），不再依赖 Node-RED 流回环 cmd/ack
       - if:
           condition:
             lambda: 'return asrtext == "LISTEN" || asrtext.find("LISTEN") != std::string::npos || asrtext.find("listening") != std::string::npos;'
           then:
+            - script.execute:
+                id: hsr_play_ack
+                ack: 'ding'
             - if:
                 condition:
                   lambda: 'return id(hsr_screen_off) && id(lvgl_ready);'
