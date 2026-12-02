@@ -1285,24 +1285,25 @@ interval:
 
   # 功放 SD 脚自动管理：speaker.is_running() 为真时拉高，停播 3s 后拉低。
   #   不用 media_player 的 on_turn_on/off（play_media 不触发），只认真实播放状态。
+  #   2026-12-03 修复：以开关实际状态为唯一事实源（原来用 static bool 记忆，
+  #   hsr_play_ack 播完提示音直接关 SD 后 static 与实际脱节——下一首歌开始时
+  #   巡检以为功放还开着不再拉高，表现为播放有画面没声音）。
   - interval: 1s
     then:
       - lambda: |-
-          static bool amp_on = false;
           static uint32_t amp_idle_ms = 0;
           const bool busy = id(hsr_spk_out).is_running();
+          const bool sd_on = id(hsr_amp_sd).state;
           if (busy) {
             amp_idle_ms = 0;
-            if (!amp_on) {
+            if (!sd_on) {
               id(hsr_amp_sd).turn_on();
-              amp_on = true;
             }
-          } else if (amp_on) {
+          } else if (sd_on) {
             if (amp_idle_ms == 0) {
               amp_idle_ms = millis();
             } else if (millis() - amp_idle_ms > 3000) {
               id(hsr_amp_sd).turn_off();
-              amp_on = false;
               amp_idle_ms = 0;
             }
           }
@@ -1338,8 +1339,14 @@ script:
                 media_file: snd_ding
                 announcement: true
       # 等播报结束再关功放（短音约 0.3~0.7s，留 0.3s 余量）
+      #   关前确认喇叭已空闲：若媒体还在播（声音归 1s 巡检管），提前关 SD 会把媒体声音掐掉；
+      #   巡检已改为读开关实际状态（见 interval 段），此处关闭后巡检也能正确接管
       - delay: 1s
-      - switch.turn_off: hsr_amp_sd
+      - if:
+          condition:
+            lambda: 'return !id(hsr_spk_out).is_running();'
+          then:
+            - switch.turn_off: hsr_amp_sd
 
   # ASR 指令统一调度：串口 ASR-PRO 与 MQTT 远程入口共用同一套逻辑
   #   远程发 esphome/ha-smart-remote/cmd/asr，payload 为指令原文（如 PAGE_HOME / LIGHT_ON）
@@ -1360,15 +1367,21 @@ script:
                 topic: esphome/ha-smart-remote/asr
                 payload: !lambda 'return asrtext;'
                 qos: 1
-      # --- 唤醒词：响 ding + 点亮屏幕（兼容音箱格式 asrpro:listening 与标准 LISTEN） ---
-      #   反馈音由固件本地播（与 Home Portal 对齐），不再依赖 Node-RED 流回环 cmd/ack
+      # --- 反馈音：非 idle 行都嘀一声（复刻旧 NR 流"每条指令都嘀"，2026-12-03 恢复）---
+      #   idle 是 ASR-PRO 的空闲行，静默；其余行（listening/真实指令/远程指令）均响 ding
       - if:
           condition:
-            lambda: 'return asrtext == "LISTEN" || asrtext.find("LISTEN") != std::string::npos || asrtext.find("listening") != std::string::npos;'
+            lambda: 'return asrtext.find("idle") == std::string::npos && asrtext.find_first_not_of(" \r\n\t") != std::string::npos;'
           then:
             - script.execute:
                 id: hsr_play_ack
                 ack: 'ding'
+      # --- 唤醒词：点亮屏幕（兼容音箱格式 asrpro:listening 与标准 LISTEN） ---
+      #   ding 已由上面的"非 idle 行统一反馈"处理，这里只负责亮屏
+      - if:
+          condition:
+            lambda: 'return asrtext == "LISTEN" || asrtext.find("LISTEN") != std::string::npos || asrtext.find("listening") != std::string::npos;'
+          then:
             - if:
                 condition:
                   lambda: 'return id(hsr_screen_off) && id(lvgl_ready);'

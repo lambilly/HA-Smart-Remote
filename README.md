@@ -250,8 +250,9 @@ homeassistant:
 1. 天问 ASR-PRO 按 [`hardware/天问ASR-PRO接入方案.md`](hardware/天问ASR-PRO接入方案.md) 接线与烧词条
 2. 指令到实体的映射在 `ha/hsr_scripts.yaml` 与自动化里改
 
-唤醒反馈音由固件本地播放（收到 `LISTEN` 即响 ding.wav，与 Home Portal 同款逻辑），无需任何外部流或自动化；
-`cmd/ack` MQTT 主题保留为可选远程提示音入口（payload 含 `notify` / `alarm` 时播对应音效，其余播 ding）。
+语音反馈音由固件本地播放：ASR-PRO 每条非 idle 指令行（唤醒词、切页、控制指令）都会响一声 ding.wav，
+全链路不依赖 Wi-Fi / MQTT / Node-RED，带出门一样有反馈；`cmd/ack` MQTT 主题保留为可选远程提示音入口
+（payload 含 `notify` / `alarm` 时播对应音效，其余播 ding）。
 
 指令集：`LISTEN`（唤醒）、`PAGE_HOME/NET/SYS/NOTIFY`（切页）、`SCREEN_SLEEP`（熄屏）由固件本地处理；
 `LIGHT_ON/OFF`、`CURTAIN_OPEN/CLOSE/STOP`、`AC_ON/OFF`、`QUERY_WEATHER`、`QUERY_BATTERY` 转发 HA 执行。
