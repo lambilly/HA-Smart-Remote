@@ -2,8 +2,9 @@
 # HA Smart Remote — 在线状态与心跳
 #   LWT：ESPHome 自动发布 <topic_prefix>/status（online / offline），
 #        即 esphome/ha-smart-remote/status，落在根下，不与自定义 state/ 命名空间冲突
-#   心跳：屏每 45s 发一次 esphome/ha-smart-remote/state/heartbeat（payload=1），
-#        可用该 sensor 的 last_updated 做「超过 45s 无心跳 = 离线」
+#   心跳：屏每 30s 发一次 esphome/ha-smart-remote/state/heartbeat（payload=1），
+#        可用该 sensor 的 last_updated 做「超过 30s 无心跳 = 离线」
+#   ASR CMD：外出时语音指令的唯一数据源（Native API 带出门会断，MQTT 可用）
 # ==========================================================
 
 mqtt:
@@ -17,7 +18,7 @@ mqtt:
       icon: mdi:access-point-network
       device:
         identifiers: [hsr_remote]
-        name: "HA Smart Remote Remote"
+        name: "HA Smart Remote MQTT"
 
   sensor:
     - name: "Heartbeat"
@@ -26,4 +27,14 @@ mqtt:
       icon: mdi:pulse
       device:
         identifiers: [hsr_remote]
-        name: "HA Smart Remote Remote"
+        name: "HA Smart Remote MQTT"
+
+    # 语音指令：屏固件把串口 ASR-PRO 的原始行（不滤行，idle/listening/真实指令
+    #   全量上报）发到该主题，NR / 自动化只订阅这一个数据源（与 Home Portal 同款）
+    - name: "ASR CMD"
+      unique_id: hsr_display_asr_cmd
+      state_topic: esphome/ha-smart-remote/asr
+      icon: mdi:account-voice
+      device:
+        identifiers: [hsr_remote]
+        name: "HA Smart Remote MQTT"

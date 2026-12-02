@@ -1,17 +1,13 @@
 # ==========================================================
 # HA Smart Remote — 通知桥
 #   屏订阅 esphome/ha-smart-remote/cmd/notify（QoS1，不 retain）
-#   提供三条入口：
-#     1) notify.hsr_screen —— 标准 notify 服务，message 直接发（最省事）
-#     2) script.hsr_notify_to_screen(title, message) —— 带标题，其他自动化直接调用
-#     3) 触发 hsr_notify / hsr_screen_notify 事件（event_data 里带 title / message）
+#   提供两条入口：
+#     1) script.hsr_notify_to_screen(title, message) —— 带标题，其他自动化直接调用
+#     2) 触发 hsr_notify / hsr_screen_notify 事件（event_data 里带 title / message）
 #   载荷用 to_json 生成，避免引号/换行转义把 JSON 弄坏；也兼容纯文本正文
+#   注：旧 notify.hsr_screen（legacy notify mqtt）已移除 —— HA 2026 不再支持该写法，
+#       启动报 Invalid notify platform；通知统一走上面的 script / 事件桥。
 # ==========================================================
-
-notify:
-  - name: hsr_screen
-    platform: mqtt
-    topic: esphome/ha-smart-remote/cmd/notify
 
 script:
   hsr_notify_to_screen:
