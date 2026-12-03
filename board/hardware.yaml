@@ -191,7 +191,9 @@ sensor:
     device_class: voltage
     state_class: measurement
     attenuation: 12db
-    update_interval: 30s
+    # 33s：与 debug 45s / uptime 30s / WiFi 36s 错开，避免整点同帧批量上报
+    #   造成 loop_time 尖峰（HPH 实测 30s 对齐时尖峰 120~140ms，触摸偶发卡顿）
+    update_interval: 33s
     accuracy_decimals: 2
     filters:
       - multiply: 2.0     # 还原分压比（100k 串 100k）

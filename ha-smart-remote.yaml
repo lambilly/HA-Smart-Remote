@@ -68,12 +68,16 @@ logger:
     lvgl: WARN
 
 debug:
-  update_interval: 60s
+  # 45s：与 uptime 30s / WiFi 36s / 电池 33s 错开，避免同帧批量上报 MQTT
+  #   造成 loop_time 尖峰（HPH 实测 30s 对齐时尖峰 120~140ms，触摸偶发卡顿）
+  update_interval: 45s
 
 api:
   encryption:
     key: !secret api_key
-  reboot_timeout: 15min
+  # 纯 MQTT 设备：HA 从不走 Native API 连接。默认 15min 会因"无客户端"强制
+  # 重启一次（外出用电池时每 15 分钟黑屏一下），必须禁用（与 HPH 一致）
+  reboot_timeout: 0s
 
 ota:
   - platform: esphome
@@ -1557,11 +1561,11 @@ sensor:
     id: uptime_sensor
     name: "Uptime"
     unit_of_measurement: "s"
-    update_interval: 60s
+    update_interval: 30s
   - platform: wifi_signal
     id: wifi_rssi
     name: "WiFi RSSI"
-    update_interval: 60s
+    update_interval: 36s
   # ==========================================================
   # 以下为 MQTT 数据帧落地的 template 传感器
   # ==========================================================
