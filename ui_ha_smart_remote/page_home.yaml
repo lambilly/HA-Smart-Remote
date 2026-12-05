@@ -1,6 +1,14 @@
+script:
+  # 首页场景格：短按进场景页；on_press 即启动（CLICKED 释放类事件易丢），长按先 stop 再关灯
+  - id: hsr_home_tap
+    mode: restart
+    then:
+      - delay: 250ms
+      - lvgl.page.show: light_page
+
 # ==========================================================
 # 一级首页：顶部状态栏 + 2 行 6 图标（2×3）
-#   第一行：概览 / 快捷(原场景) / 音乐；第二行：空调 / 灯光 / 窗帘
+#   第一行：概览 / 场景 / 音乐；第二行：空调 / 灯光 / 窗帘
 #   顶栏：左「天气温度」/ 中「日期 + 时间」整体居中 / 右「WIFI + 电池 + 电量%」
 #   六宫格：大图标居中 + 小字名称，无说明文字
 # ==========================================================
@@ -81,7 +89,7 @@ lvgl:
             x: 167
             y: 52
             width: 146
-            height: 126
+            height: 123
             bg_color: 0x16345C
             border_width: 1
             border_color: 0x2A5A8C
@@ -108,7 +116,7 @@ lvgl:
               - label:
                   align: center
                   y: 34
-                  text: "快捷"
+                  text: "场景"
                   text_font: hsr_font_large
                   text_color: 0xFFFFFF
 
@@ -116,30 +124,22 @@ lvgl:
             x: 167
             y: 186
             width: 146
-            height: 126
+            height: 123
             bg_color: 0x16345C
             border_width: 1
             border_color: 0x2A5A8C
             outline_width: 0
             radius: 12
-            # 短按进灯光页；长按关全屋灯（长按释放仍触发 click，用标志拦截）
+            # 短按进灯光页（on_press 即启动，250ms 后切页）；长按关全屋灯
             on_press:
-              - lambda: id(hsr_light_longpress) = false;
+              - script.execute: hsr_home_tap
             on_long_press:
-              - lambda: id(hsr_light_longpress) = true;
+              - script.stop: hsr_home_tap
               - script.execute:
                   id: hsr_set
-                  entity: "light.all_lights_group"
+                  entity: "light.quan_wu_deng_guang"
                   service: "light/turn_off"
                   data: "{}"
-            on_click:
-              - if:
-                  condition:
-                    lambda: return id(hsr_light_longpress);
-                  then:
-                    - lambda: id(hsr_light_longpress) = false;
-                  else:
-                    - lvgl.page.show: light_page
             widgets:
               - obj:
                   align: top_mid
@@ -167,7 +167,7 @@ lvgl:
             x: 324
             y: 186
             width: 146
-            height: 126
+            height: 123
             bg_color: 0x16345C
             border_width: 1
             border_color: 0x2A5A8C
@@ -203,7 +203,7 @@ lvgl:
             x: 10
             y: 186
             width: 146
-            height: 126
+            height: 123
             bg_color: 0x16345C
             border_width: 1
             border_color: 0x2A5A8C
@@ -238,14 +238,14 @@ lvgl:
             x: 324
             y: 52
             width: 146
-            height: 126
+            height: 123
             bg_color: 0x16345C
             border_width: 1
             border_color: 0x2A5A8C
             outline_width: 0
             radius: 12
-            on_click:
-              - lvgl.page.show: music_page
+            on_press:
+              - lvgl.page.show: music_menu_page
             widgets:
               - obj:
                   align: top_mid
@@ -273,7 +273,7 @@ lvgl:
             x: 10
             y: 52
             width: 146
-            height: 126
+            height: 123
             bg_color: 0x16345C
             border_width: 1
             border_color: 0x2A5A8C
