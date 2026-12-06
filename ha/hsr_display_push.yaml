@@ -38,7 +38,7 @@ automation:
         family:         sensor.family_home_count
         guest:          sensor.guest_visit_count
         phone:          sensor.phone_online_count
-        voice:          switch.voice_broadcast
+        voice:          switch.voice_auto
         # ---- 概览页行3：居家模式 / 车位 / 两车距离 ----
         mode:           sensor.home_mode
         activity:       sensor.activity_log
@@ -64,12 +64,8 @@ automation:
         # 场景页新增两键（与中控右侧边栏同源）：电视开关 / 窗帘自动（开=1）
         sc_tv:          switch.tv_power
         sc_cau:         switch.curtain_auto
-        # 4 路人体感应开关（场景页"感应"高亮：>0 路开则点亮）
-        motion:
-          - switch.guest_motion
-          - switch.room_motion
-          - switch.master_motion
-          - switch.study_motion
+        # 全屋感应总开关（场景页"感应"高亮：on=点亮）
+        motion:         switch.motion
         light_state:    sensor.light_on_count
         cover_pos:      sensor.curtain_closed_count
         climate_temp:   sensor.indoor_temperature
@@ -153,7 +149,7 @@ automation:
         nas_download:   sensor.nas_download_throughput
         nas_upload:     sensor.nas_upload_throughput
         # screen_bright 由屏幕自身背光 light 的 brightness 属性直接读取（见 payload）
-        voice_broadcast: switch.voice_broadcast
+        voice_broadcast: switch.voice_auto
         fan_in_switch:  switch.weakbox_fan_1
         fan_out_switch: switch.weakbox_fan_2
         time_text:      sensor.zhong_wen_shi_jian
@@ -177,16 +173,7 @@ automation:
                             else (1 if is_state(S.sc_tv | default(''), 'on') else 0) -%}
             {%- set sc_cau = none if states(S.sc_cau | default('')) in ['unknown', 'unavailable']
                             else (1 if is_state(S.sc_cau | default(''), 'on') else 0) -%}
-            {%- set gy = namespace(n=0) -%}
-            {%- for e in S.motion | default([], true) -%}
-              {%- if is_state(e, 'on') -%}{%- set gy.n = gy.n + 1 -%}{%- endif -%}
-            {%- endfor -%}
-            {#- 感应 4 路逐路状态（1=on 0=off unknown=none）：次卧两路 / 主卧 / 书房 -#}
-            {%- set molist = S.motion | default([], true) -%}
-            {%- set mo1 = none if states(molist[0] | default('')) in ['unknown','unavailable',''] else (1 if is_state(molist[0], 'on') else 0) -%}
-            {%- set mo2 = none if states(molist[1] | default('')) in ['unknown','unavailable',''] else (1 if is_state(molist[1], 'on') else 0) -%}
-            {%- set mo3 = none if states(molist[2] | default('')) in ['unknown','unavailable',''] else (1 if is_state(molist[2], 'on') else 0) -%}
-            {%- set mo4 = none if states(molist[3] | default('')) in ['unknown','unavailable',''] else (1 if is_state(molist[3], 'on') else 0) -%}
+            {%- set motion_on = none if states(S.motion | default('')) in ['unknown','unavailable',''] else (1 if is_state(S.motion | default(''), 'on') else 0) -%}
             {%- set dev_a = none if states(S.dev_a_online | default('')) in ['unknown', 'unavailable']
                             else (1 if is_state(S.dev_a_online | default(''), 'on') else 0) -%}
             {%- set dev_b = none if states(S.dev_b_online | default('')) in ['unknown', 'unavailable']
@@ -277,11 +264,7 @@ automation:
                 "online_count":     none,
                 "weather":          wmap.get(wraw | lower, wraw),
                 "scene":            states(S.scene | default('')) | default('', true),
-                "motion_on":        gy.n,
-                "mo1":              mo1,
-                "mo2":              mo2,
-                "mo3":              mo3,
-                "mo4":              mo4,
+                "motion_on":        motion_on,
                 "light_state":      states(S.light_state | default('')) | float(none),
                 "cover_pos":        states(S.cover_pos | default('')) | float(none),
                 "climate_temp":     states(S.climate_temp | default('')) | float(none),

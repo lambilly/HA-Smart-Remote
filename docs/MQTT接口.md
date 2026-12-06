@@ -12,7 +12,7 @@
 | 概览 | `ov_family` `ov_guest` `ov_phone` `ov_voice` `ov_stock` `ov_stock_chg` `ov_mode` `ov_activity` `ov_parking` `ov_car_a/b` `ov_dev_a/b_online` `ov_dev_a/b_name` | 概览数据卡 |
 | 设备 | `ov_light_on/all` `ov_curtain_closed/all` `ov_climate_on/all` `ov_appliance_on/all` | 电器动态 "开/总数" |
 | 能耗 | `ov_voltage` `ov_water` `ov_gas` | 今日能耗 |
-| 快捷 | `scene` `sc_tv` `sc_cau` `motion_on` `mo1..mo4` | 场景页按键高亮 |
+| 快捷 | `scene` `sc_tv` `sc_cau` `motion_on` | 场景页按键高亮（感应为全屋总开关） |
 | 灯光 | `lg0..lg23` `light_state` | 24 盏灯状态 |
 | 窗帘/空调 | `cover_pos` `climate_temp` `climate_mode` `dev_l1..6` `dev_c1..6` `dev_a1..4` `am1..4` `at1..4` | 二三级页状态 |
 | 音乐 | `media_state` `media_title` `media_vol` | 播放状态与音量 |

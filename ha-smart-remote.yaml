@@ -146,11 +146,6 @@ mqtt:
           if (x["weather"].is<const char *>()) id(env_weather)        = x["weather"].as<const char *>();
           if (x["scene"].is<const char *>())   id(st_scene)           = x["scene"].as<const char *>();
           if (x["motion_on"].is<float>())      id(sc_motion_on)       = x["motion_on"].as<float>();
-          // 感应 4 路逐路：数值则取，null/缺失写 NAN
-          id(sc_mo1) = x["mo1"].is<float>() ? x["mo1"].as<float>() : NAN;
-          id(sc_mo2) = x["mo2"].is<float>() ? x["mo2"].as<float>() : NAN;
-          id(sc_mo3) = x["mo3"].is<float>() ? x["mo3"].as<float>() : NAN;
-          id(sc_mo4) = x["mo4"].is<float>() ? x["mo4"].as<float>() : NAN;
           if (x["sc_tv"].is<float>())          id(sc_tv)              = x["sc_tv"].as<float>();
           if (x["sc_cau"].is<float>())         id(sc_cau)             = x["sc_cau"].as<float>();
           // 24 盏灯状态 lg0..lg23（顺序与 page_light 房间偏移表一致）
@@ -522,24 +517,6 @@ globals:
     type: float
     restore_value: false
     initial_value: '0'
-  # 感应 4 路逐路状态（数据帧 mo1..mo4；1=on 0=off NAN=未知）
-  # 路1=次卧感应 路2=房间感应(次卧第二路) 路3=主卧感应 路4=书房感应
-  - id: sc_mo1
-    type: float
-    restore_value: false
-    initial_value: 'NAN'
-  - id: sc_mo2
-    type: float
-    restore_value: false
-    initial_value: 'NAN'
-  - id: sc_mo3
-    type: float
-    restore_value: false
-    initial_value: 'NAN'
-  - id: sc_mo4
-    type: float
-    restore_value: false
-    initial_value: 'NAN'
   # 场景页新增两键状态：电视开关 / 窗帘自动（数据帧 sc_tv / sc_cau）
   - id: sc_tv
     type: float

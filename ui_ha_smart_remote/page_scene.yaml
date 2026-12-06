@@ -2,7 +2,7 @@
 # 二级页：场景 —— 首页同款宫格（3 列 × 2 行，146×123，x=10/167/324，y=52/186）
 #   第一行：感应 / 语音 / 窗帘；第二行：电视 / 休息 / 离家
 #   与首页宫格同几何：顶部装饰横线 116×4 y=4（状态指示）、图标 44px 居中 y=-6、
-#     文字 hsr_font_large 居中 y=34；感应键贴底居中（bottom_mid y=-5）加关闭房间小字（全开/全关隐藏）
+#     文字 hsr_font_large 居中 y=34
 #   电视/窗帘与 HA 中控右侧边栏同源：
 #     电视 = switch.dian_shi_kai_guan（toggle，主题绿 0x59D98B，图标 television）
 #     窗帘 = switch.curtain_auto 窗帘自动（toggle，反转：关=整卡黄色高亮 / 开=图标与横线同为黄）
@@ -108,15 +108,6 @@ lvgl:
                   text: "感应"
                   text_font: hsr_font_large
                   text_color: 0xFFFFFF
-              # 关闭房间小字：贴格子底部居中（主卧/书房/次卧 拼接，如「主卧书房」），
-              # 全开/全关隐藏，文本与颜色由 ui_common 刷新
-              - label:
-                  id: scene_badge_motion_txt
-                  align: bottom_mid
-                  y: -5
-                  text: ""
-                  text_font: hsr_font_small
-                  text_color: 0x8AA6C8
 
         # 第一行中：语音（粉，反转：关=激活）
         - button:

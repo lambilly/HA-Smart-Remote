@@ -121,30 +121,11 @@ hsr_scene_voice:
   sequence:
     - action: switch.toggle
       target:
-        entity_id: switch.voice_broadcast
+        entity_id: switch.voice_auto
 hsr_scene_motion:
   alias: "HSR: 场景-感应开关"
-  description: "4 路人体感应：有开则全关，否则全开"
+  description: "切换全屋感应总开关"
   sequence:
-    - variables:
-        hsr_motion_switches:
-          - switch.guest_motion
-          - switch.room_motion
-          - switch.master_motion
-          - switch.study_motion
-        hsr_motion_on_count: >-
-          {% set n = namespace(v=0) %}
-          {% for e in hsr_motion_switches %}
-            {% if is_state(e, 'on') %}{% set n.v = n.v + 1 %}{% endif %}
-          {% endfor %}
-          {{ n.v }}
-    - choose:
-        - conditions: "{{ hsr_motion_on_count | int > 0 }}"
-          sequence:
-            - action: switch.turn_off
-              target:
-                entity_id: "{{ hsr_motion_switches }}"
-      default:
-        - action: switch.turn_on
-          target:
-            entity_id: "{{ hsr_motion_switches }}"
+    - action: switch.toggle
+      target:
+        entity_id: switch.motion

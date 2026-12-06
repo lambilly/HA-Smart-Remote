@@ -81,10 +81,10 @@
 
 | 占位符 | 语义 |
 |---|---|
-| `switch.room_motion` / `switch.master_motion` / `switch.guest_motion` / `switch.study_motion` | 四路人体感应（场景页「感应」高亮：任一路 on 即点亮） |
+| `switch.motion` | 全屋感应总开关（场景页「感应」高亮：on=点亮） |
 | `switch.tv_power` | 电视开关 |
 | `switch.curtain_auto` | 窗帘自动模式 |
-| `switch.voice_broadcast` | 语音播报总开关 |
+| `switch.voice_auto` | 语音播报总开关 |
 | `switch.weakbox_fan_1` / `switch.weakbox_fan_2` | 弱电箱风扇两路 |
 
 ## 网络 / NAS / 风扇
@@ -96,8 +96,8 @@
 | `sensor.net_ap_online_count` / `net_asr_online_count` / `net_gateway_online_count` / `net_router_online_count` / `net_server_online_count` | 网络页在线数，五项之和即设备总数 |
 | `sensor.proxy_latency` / `binary_sensor.proxy_reachable` | 代理延迟 / 可达 |
 | `sensor.nas_cpu_utilization` / `nas_memory_usage` / `nas_download_throughput` / `nas_upload_throughput` | NAS 负载与吞吐 |
-| `fan.case_fan_1` / `fan.case_fan_2` | 机箱风扇转速档 |
-| `sensor.case_fan_1_speed` / `case_fan_2_speed` / `case_temperature` | 机箱风扇实测与箱温 |
+| `fan.fan_controller_fan_1` / `fan.fan_controller_fan_2` | 机箱风扇转速档 |
+| `sensor.fan_controller_fan_1_speed` / `fan_controller_fan_2_speed` / `fan_controller_temperature` | 机箱风扇实测与箱温 |
 
 ## 媒体与语音
 
