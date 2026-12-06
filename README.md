@@ -226,6 +226,8 @@ homeassistant:
 | `hsr_tts.yaml` | TTS 播报 | 可选，可换引擎 |
 
 > **注意 `hsr_scripts.yaml` 的部署位置**：它必须合并进 HA 的 `scripts.yaml`（`configuration.yaml` 里 `script: !include scripts.yaml`），**不能**放进 `packages/` 目录。`packages: !include_dir_named packages` 会把包内每个顶层键当作 integration 域加载，脚本 id（如 `hsr_scene_away`）放在那里会导致 HA 报 `Integration 'hsr_scene_away' not found`。其余 `hsr_*.yaml` 才放 `packages/`。
+
+> **场景「离家 / 休息」由 NR 统一控制**：这两个脚本不在 HA 侧直接控制灯 / 空调 / 窗帘，而是只触发 HA 事件 `quick_leave` / `quick_rest`（带 `event_data.source: hsr`），由后方的 Node-RED 流监听事件统一控制全部设备，并更新 `sensor.ju_jia_mo_shi`。这与概览页的同名快捷完全一致；NR 更新居家模式后，场景页按键高亮也随之变化。这样设备动作只有 NR 一处维护，HA 脚本无需重复实体配置（也避免实体改名后脚本 404 中断）。语音 / 感应两个场景键仍是本地 toggle 开关，不经过 NR。
 | `lovelace_hsr_control_card.yaml` | 手机端控制卡片 | 放 `www/`，手动加仪表盘 |
 
 ### 4. 实体占位符与回填

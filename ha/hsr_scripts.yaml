@@ -88,33 +88,18 @@ hsr_media_cmd:
 # 场景四卡：离家 / 休息 / 语音 / 感应，动作照抄 HA 中控右列快捷栏
 hsr_scene_away:
   alias: "HSR: 场景-离家"
-  description: "全屋灯关 + 4 台空调关"
+  description: "与概览一致：触发事件 quick_leave，由 NR 后台统一控制设备"
   sequence:
-    - action: light.turn_off
-      target:
-        entity_id: light.all_lights_group
-    - action: climate.turn_off
-      target:
-        entity_id:
-          - climate.ac_01
-          - climate.ac_02
-          - climate.ac_03
-          - climate.ac_04
+    - event: quick_leave
+      event_data:
+        source: hsr
 hsr_scene_rest:
   alias: "HSR: 场景-休息"
-  description: "全屋灯关，主卧床头灯微亮，主卧窗帘关"
+  description: "与概览一致：触发事件 quick_rest，由 NR 后台统一控制设备"
   sequence:
-    - action: light.turn_off
-      target:
-        entity_id: light.all_lights_group
-    - action: light.turn_on
-      target:
-        entity_id: light.master_bedside
-      data:
-        brightness: 60
-    - action: cover.close_cover
-      target:
-        entity_id: cover.curtain_03
+    - event: quick_rest
+      event_data:
+        source: hsr
 hsr_scene_voice:
   alias: "HSR: 场景-语音播报"
   description: "切换语音播报开关"
