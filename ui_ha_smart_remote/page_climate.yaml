@@ -33,11 +33,11 @@ script:
               id(hsr_target_entity).c_str(), id(hsr_climate_temp));
             return std::string(b);
 
-  # 风速档图标/文字/颜色刷新：0=静音(灰 fan-minus) 1=低档(绿 speed-1) 2=中档(黄 speed-2) 3=高档(橙红 fan-speed-3)
+  # 风速档图标/文字/颜色刷新：0=静音(蓝 fan-clock) 1=低档(绿 speed-1) 2=中档(黄 speed-2) 3=高档(橙红 fan-speed-3)
   - id: hsr_ac_fan_refresh
     then:
       - lambda: |-
-          static const char* ICO[] = {"\U000F1470", "\U000F1472", "\U000F1473", "\U000F1474"};
+          static const char* ICO[] = {"\U000F1A3A", "\U000F1472", "\U000F1473", "\U000F1474"};
           static const uint32_t COL[] = {0x8AA6C8, 0x59D98B, 0xFFD54F, 0xFF7043};
           static const char* TXT[] = {"静音", "低档", "中档", "高档"};
           int s = id(hsr_ac_fan);
@@ -553,7 +553,7 @@ lvgl:
                   id: detail_ac_fan_icon
                   align: center
                   x: -26
-                  text: "\U000F1470"
+                  text: "\U000F1A3A"
                   text_font: mdi_icons_20
                   text_color: 0x8AA6C8
               - label:

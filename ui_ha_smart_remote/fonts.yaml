@@ -212,7 +212,7 @@
       - "\U000F12A3"   # mdi:battery-high 高电量（≥4.0V）
       - "\U000F12A2"   # mdi:battery-medium 中电量（3.5-4.0V）
       - "\U000F12A1"   # mdi:battery-low 低电量（<3.5V）
-      - "\U000F1470"   # mdi:fan-minus 风速静音
+      - "\U000F1A3A"   # mdi:fan-clock 风速静音（风扇右下角时钟，与空调实体一致）
       - "\U000F1472"   # mdi:fan-speed-1 风速低档
       - "\U000F1473"   # mdi:fan-speed-2 风速中档
       - "\U000F1474"   # mdi:fan-speed-3 风速高档
