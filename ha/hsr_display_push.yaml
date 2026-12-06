@@ -93,6 +93,15 @@ automation:
         temp_a2:   sensor.ac_02_indoor_temperature     # 主卧
         temp_a3:   sensor.ac_03_indoor_temperature     # 次卧
         temp_a4:   sensor.ac_04_indoor_temperature     # 书房
+        # 四台空调自带提示音 / 屏显开关（三级页右下双键，顺序与 dev_a1..4 一致）
+        beep_a1:   switch.ac_01_prompt_tone            # 客厅
+        beep_a2:   switch.ac_02_prompt_tone            # 主卧
+        beep_a3:   switch.ac_03_prompt_tone            # 次卧
+        beep_a4:   switch.ac_04_prompt_tone            # 书房
+        disp_a1:   switch.ac_01_screen_display
+        disp_a2:   switch.ac_02_screen_display
+        disp_a3:   switch.ac_03_screen_display
+        disp_a4:   switch.ac_04_screen_display
         # ---- 灯光三级页 24 盏单灯状态 lg0..lg23（顺序与固件 hsr_light_fill_room 表一致）----
         # 客厅 0-6 / 餐厅 7-10 / 主卧 11-15 / 次卧 16-18 / 书房 19-21 / 阳台 22-23
         lg0:  light.lg00
@@ -120,11 +129,11 @@ automation:
         lg22: light.lg22
         lg23: light.lg23
         # ---- 家居/网络/系统页字段（信息屏数据通道）----
-        fan1_rpm:       sensor.case_fan_1_speed
-        fan2_rpm:       sensor.case_fan_2_speed
-        fan1_speed:     fan.case_fan_1
-        fan2_speed:     fan.case_fan_2
-        temp_front:     sensor.case_temperature
+        fan1_rpm:       sensor.fan_controller_fan_1_speed
+        fan2_rpm:       sensor.fan_controller_fan_2_speed
+        fan1_speed:     fan.fan_controller_fan_1
+        fan2_speed:     fan.fan_controller_fan_2
+        temp_front:     sensor.fan_controller_temperature
         temp_back:      sensor.cabinet_temperature
         server_count:   sensor.net_server_online_count
         gateway_count:  sensor.net_gateway_online_count
@@ -221,6 +230,15 @@ automation:
             {%- set at2 = states(S.temp_a2 | default('')) | float(none) -%}
             {%- set at3 = states(S.temp_a3 | default('')) | float(none) -%}
             {%- set at4 = states(S.temp_a4 | default('')) | float(none) -%}
+            {#- 四台空调提示音 / 屏显开关：1=on 0=off；unknown/unavailable 为 none（屏上按未知处理） -#}
+            {%- set ab1 = none if states(S.beep_a1 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.beep_a1 | default(''), 'on') else 0) -%}
+            {%- set ab2 = none if states(S.beep_a2 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.beep_a2 | default(''), 'on') else 0) -%}
+            {%- set ab3 = none if states(S.beep_a3 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.beep_a3 | default(''), 'on') else 0) -%}
+            {%- set ab4 = none if states(S.beep_a4 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.beep_a4 | default(''), 'on') else 0) -%}
+            {%- set ad1 = none if states(S.disp_a1 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.disp_a1 | default(''), 'on') else 0) -%}
+            {%- set ad2 = none if states(S.disp_a2 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.disp_a2 | default(''), 'on') else 0) -%}
+            {%- set ad3 = none if states(S.disp_a3 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.disp_a3 | default(''), 'on') else 0) -%}
+            {%- set ad4 = none if states(S.disp_a4 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.disp_a4 | default(''), 'on') else 0) -%}
             {%- set lg0 = none if states(S.lg0 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.lg0 | default(''), 'on') else 0) -%}
             {%- set lg1 = none if states(S.lg1 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.lg1 | default(''), 'on') else 0) -%}
             {%- set lg2 = none if states(S.lg2 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.lg2 | default(''), 'on') else 0) -%}
@@ -324,6 +342,14 @@ automation:
                 "at2": at2,
                 "at3": at3,
                 "at4": at4,
+                "ab1": ab1,
+                "ab2": ab2,
+                "ab3": ab3,
+                "ab4": ab4,
+                "ad1": ad1,
+                "ad2": ad2,
+                "ad3": ad3,
+                "ad4": ad4,
                 "a_dbg": a_dbg,
                 "lg0": lg0,
                 "lg1": lg1,

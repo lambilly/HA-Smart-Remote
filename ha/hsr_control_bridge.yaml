@@ -62,11 +62,6 @@ automation:
         # 场景页新增两键（与中控右侧边栏同源）：电视开关 / 窗帘自动
         - switch.tv_power
         - switch.curtain_auto
-        # 场景（hsr_scenes.yaml 中真实定义）
-        - scene.hsr_hui_jia
-        - scene.hsr_li_jia
-        - scene.hsr_hui_ke
-        - scene.hsr_shui_mian
         # 灯光 6 区 + 全屋组（二级页）
         - light.livingroom_main
         - light.dining_main
@@ -118,6 +113,15 @@ automation:
         - climate.ac_02
         - climate.ac_03
         - climate.ac_04
+        # 四台空调自带提示音 / 屏显开关（三级页右下双键）
+        - switch.ac_01_prompt_tone
+        - switch.ac_01_screen_display
+        - switch.ac_02_prompt_tone
+        - switch.ac_02_screen_display
+        - switch.ac_03_prompt_tone
+        - switch.ac_03_screen_display
+        - switch.ac_04_prompt_tone
+        - switch.ac_04_screen_display
         # 音乐
         - media_player.tv_speaker
     actions:

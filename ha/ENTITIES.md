@@ -53,6 +53,8 @@
 |---|---|
 | `climate.ac_01` … `climate.ac_04` | 四台空调（客厅 / 主卧 / 次卧 / 书房） |
 | `sensor.ac_01_indoor_temperature` … `ac_04` | 各台空调自带室温，顺序必须与上面一致 |
+| `switch.ac_01_prompt_tone` … `ac_04` | 各台空调「提示音」开关（Midea 自带，三级页可开关） |
+| `switch.ac_01_screen_display` … `ac_04` | 各台空调「屏显」开关（Midea 自带，三级页可开关） |
 
 ## 环境与能耗
 

@@ -21,6 +21,8 @@ packages:
   page_curtain: !include ui_ha_smart_remote/page_curtain.yaml
   page_climate: !include ui_ha_smart_remote/page_climate.yaml
   page_music: !include ui_ha_smart_remote/page_music.yaml
+  page_music_menu: !include ui_ha_smart_remote/page_music_menu.yaml
+  page_audio: !include ui_ha_smart_remote/page_audio.yaml
   page_env: !include ui_ha_smart_remote/page_env.yaml
   page_overview: !include ui_ha_smart_remote/page_overview.yaml
   page_notify: !include ui_ha_smart_remote/page_notify.yaml
@@ -125,6 +127,14 @@ mqtt:
   keepalive: 30s
   reboot_timeout: 0s
   clean_session: true
+  # HA 重启后 MQTT sensor 重新订阅时，若 broker 无 retained 消息会显示「未知」。
+  # 设备一连上 broker 就补一条 idle（retain），保证重新订阅立即拿到状态，与 HPH 同款。
+  on_connect:
+    - mqtt.publish:
+        topic: esphome/ha-smart-remote/asr
+        payload: "asrpro:idle"
+        qos: 1
+        retain: true
   log_topic:
     topic: ${topic_state}/logs
     level: INFO
@@ -166,6 +176,16 @@ mqtt:
             if (v > 100) v = 100;
             id(hsr_media_volume) = v;
           }
+          // 播放器2 hifi_usb_audio（音响页）状态回灌
+          if (x["media2_state"].is<const char *>()) id(media2_state) = x["media2_state"].as<const char *>();
+          if (x["media2_title"].is<const char *>()) id(media2_title) = x["media2_title"].as<const char *>();
+          if (x["media2_vol"].is<float>()) {
+            int v = (int) lroundf(x["media2_vol"].as<float>());
+            if (v < 0) v = 0;
+            if (v > 100) v = 100;
+            id(hsr_media2_volume) = v;
+          }
+          if (x["media2_power"].is<float>()) id(media2_power) = (int) x["media2_power"].as<float>();
 
           // 二三级图标状态
           if (x["dev_l1"].is<float>()) id(dev_l1) = x["dev_l1"].as<float>();
@@ -194,6 +214,15 @@ mqtt:
           id(ac_rt2) = x["at2"].is<float>() ? x["at2"].as<float>() : NAN;
           id(ac_rt3) = x["at3"].is<float>() ? x["at3"].as<float>() : NAN;
           id(ac_rt4) = x["at4"].is<float>() ? x["at4"].as<float>() : NAN;
+          // 各台空调提示音/屏显开关：数值则取（1/0），null/缺失则写 -1（未知，按默认样式）
+          id(ac_beep1) = x["ab1"].is<float>() ? (int) x["ab1"].as<float>() : -1;
+          id(ac_beep2) = x["ab2"].is<float>() ? (int) x["ab2"].as<float>() : -1;
+          id(ac_beep3) = x["ab3"].is<float>() ? (int) x["ab3"].as<float>() : -1;
+          id(ac_beep4) = x["ab4"].is<float>() ? (int) x["ab4"].as<float>() : -1;
+          id(ac_disp1) = x["ad1"].is<float>() ? (int) x["ad1"].as<float>() : -1;
+          id(ac_disp2) = x["ad2"].is<float>() ? (int) x["ad2"].as<float>() : -1;
+          id(ac_disp3) = x["ad3"].is<float>() ? (int) x["ad3"].as<float>() : -1;
+          id(ac_disp4) = x["ad4"].is<float>() ? (int) x["ad4"].as<float>() : -1;
 
           // 概览页（移植家居页）字段
           if (x["ov_stock_chg"].is<float>()) id(ov_stock_chg) = x["ov_stock_chg"].as<float>();
@@ -472,6 +501,12 @@ globals:
     type: uint32_t
     restore_value: false
     initial_value: '0'
+  # 触摸唤醒抑制：熄屏时 LVGL pause 吞掉点击；点亮那一按抬手前不 resume，
+  # 避免按下→抬起被 LVGL 当成一次点击（误触返回键就表现为"待机后回家居页"）。
+  - id: hsr_wake_suppress
+    type: bool
+    restore_value: false
+    initial_value: 'false'
   - id: hsr_data_last_ms
     type: uint32_t
     restore_value: false
@@ -516,7 +551,7 @@ globals:
   - id: sc_motion_on
     type: float
     restore_value: false
-    initial_value: '0'
+    initial_value: 'NAN'
   # 场景页新增两键状态：电视开关 / 窗帘自动（数据帧 sc_tv / sc_cau）
   - id: sc_tv
     type: float
@@ -641,6 +676,40 @@ globals:
     type: float
     restore_value: false
     initial_value: 'NAN'
+  # 空调提示音/屏显开关（数据帧 ab1..ab4 / ad1..ad4，按 dev_a1..4 实体顺序）：
+  #   1=on 0=off -1=未知；三级页右下双键据此高亮
+  - id: ac_beep1
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: ac_beep2
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: ac_beep3
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: ac_beep4
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: ac_disp1
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: ac_disp2
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: ac_disp3
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: ac_disp4
+    type: int
+    restore_value: false
+    initial_value: '-1'
   # 空调风速档（屏端本地乐观）：0=静音 1=低档 2=中档 3=高档；按键按 静音→低→中→高 循环，初始静音
   - id: hsr_ac_fan
     type: int
@@ -648,10 +717,6 @@ globals:
     initial_value: '0'
   # 灯光二级房间卡长按标志：on_press 清零、on_long_press 置位、on_click 据此跳过切页
   # （LVGL 长按释放后仍会触发 on_click，必须拦截，否则长按关灯会误入三级页）
-  - id: hsr_light_longpress
-    type: bool
-    restore_value: false
-    initial_value: 'false'
   # 阳台晾衣架短按三步循环：-1=待机(未操作) 0=上升 1=下降 2=暂停
   # 图标/配色随该值即时反馈（见 page_light.yaml 的 hsr_balcony_refresh）
   - id: hsr_airer_step
@@ -725,7 +790,7 @@ globals:
     type: int
     restore_value: false
     initial_value: '50'
-  # 音乐播放状态（下行数据帧回灌）
+  # 音乐播放状态（下行数据帧回灌）— 播放器1
   - id: media_state
     type: std::string
     restore_value: false
@@ -734,6 +799,23 @@ globals:
     type: std::string
     restore_value: false
     initial_value: '""'
+  # 播放器2 hifi_usb_audio（音响页）：状态/曲名/音量/排插电源
+  - id: media2_state
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: media2_title
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: hsr_media2_volume
+    type: int
+    restore_value: false
+    initial_value: '50'
+  - id: media2_power
+    type: int
+    restore_value: false
+    initial_value: '0'
   # 概览页（家居页移植）下行数据帧字段，占位实体取不到值时保持 NAN / 空串
   - id: ov_stock_chg
     type: float
@@ -1355,6 +1437,7 @@ script:
                 topic: esphome/ha-smart-remote/asr
                 payload: !lambda 'return asrtext;'
                 qos: 1
+                retain: true   # HA 重启后重新订阅可回放最后状态，不再显示未知
       # --- 反馈音：非 idle 行都嘀一声（复刻旧 NR 流"每条指令都嘀"，2026-12-03 恢复）---
       #   idle 是 ASR-PRO 的空闲行，静默；其余行（listening/真实指令/远程指令）均响 ding
       - if:
@@ -1514,6 +1597,9 @@ script:
           if (b <= 0.01f) b = id(hsr_saved_brightness);
           id(hsr_saved_brightness) = b;
           id(hsr_screen_off) = true;
+      # 熄屏时暂停 LVGL 输入：touch_pressed_ = !is_paused() && 有触点 → 恒 false，
+      # 点亮那一按不会产生 press/click（on_touch 唤醒回调不受影响，仍能点亮）
+      - lvgl.pause:
       - light.turn_off: lcd_backlight
 
   - id: wake_screen
@@ -1529,6 +1615,13 @@ script:
       - light.turn_on:
           id: lcd_backlight
           brightness: !lambda 'return id(hsr_saved_brightness);'
+      # 触摸唤醒：保持 LVGL 暂停，等 on_release 抬手后再恢复，避免同一次按压产生点击。
+      # 远程唤醒（MQTT/ASR，wake_suppress=false）：立即恢复 LVGL 输入。
+      - if:
+          condition:
+            lambda: 'return !id(hsr_wake_suppress);'
+          then:
+            - lvgl.resume:
 
 
 # ==========================================================

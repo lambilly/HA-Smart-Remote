@@ -107,7 +107,7 @@ lvgl:
             id: climate_card_1
             x: 10
             y: 52
-            width: 109
+            width: 107
             height: 248
             bg_color: 0x16345C
             border_width: 1
@@ -148,9 +148,9 @@ lvgl:
                   text_color: 0xFFFFFF
         - button:
             id: climate_card_2
-            x: 127
+            x: 128
             y: 52
-            width: 109
+            width: 107
             height: 248
             bg_color: 0x16345C
             border_width: 1
@@ -191,9 +191,9 @@ lvgl:
                   text_color: 0xFFFFFF
         - button:
             id: climate_card_3
-            x: 244
+            x: 246
             y: 52
-            width: 109
+            width: 107
             height: 248
             bg_color: 0x16345C
             border_width: 1
@@ -234,9 +234,9 @@ lvgl:
                   text_color: 0xFFFFFF
         - button:
             id: climate_card_4
-            x: 361
+            x: 364
             y: 52
-            width: 109
+            width: 106
             height: 248
             bg_color: 0x16345C
             border_width: 1
@@ -333,15 +333,15 @@ lvgl:
         #   左上角 空调图标+XX空调（唯一一处名称）；顶栏不再重复
         #   −/+ 72px 键 y=110；设定温度 48px 青，框心 y=151（墨迹与按键中心齐）
         #   右侧「当前室温」底边与 ± 键底（y=182）对齐
-        #   卡片底框 8,46 464×258（纯装饰），控件全部页面级坐标
+        #   卡片底框 8,52 464×252（纯装饰，与返回键行距12对齐音乐页），控件全部页面级坐标
         #   底部四键：制冷 / 制热 / 风速 / 关机，104×52，x=20/132/244/356，y=240（卡片内边距 12）
         # ==========================================================
         # ---- 卡片底框（纯装饰、不含子控件：避免容器内边距/裁切影响底排布局） ----
         - obj:
             x: 8
-            y: 46
+            y: 52
             width: 464
-            height: 258
+            height: 252
             bg_color: 0x0F2233
             border_width: 1
             border_color: 0x2F6F8C
@@ -353,7 +353,7 @@ lvgl:
             id: detail_ac_title_icon
             align: top_left
             x: 26
-            y: 60
+            y: 66
             text: "\U000F001B"
             text_font: mdi_icons_20
             text_color: 0x4FC3F7
@@ -361,7 +361,7 @@ lvgl:
             id: detail_ac_title_name
             align: top_left
             x: 52
-            y: 59
+            y: 65
             text: "客厅空调"
             text_font: hsr_font_medium
             text_color: 0xFFFFFF
@@ -387,7 +387,7 @@ lvgl:
                   text: "\U000F0374"
                   text_font: mdi_icons_36
                   text_color: 0x4FC3F7
-        # ---- 设定温度数字（48px 青）+ ℃ ----
+        # ---- 设定温度数字（48px 白）+ ℃ ----
         - label:
             id: detail_climate_temp_num
             align: center
@@ -395,14 +395,14 @@ lvgl:
             y: -14
             text: "26"
             text_font: ui_font_temp_mid
-            text_color: 0x4FC3F7
+            text_color: 0xFFFFFF
         - label:
             align: center
             x: -31
             y: -27
             text: "℃"
             text_font: hsr_font_large
-            text_color: 0x4FC3F7
+            text_color: 0xFFFFFF
         # ---- 设定温度 + 键 ----
         - button:
             align: top_left
@@ -441,6 +441,91 @@ lvgl:
             text: "--"
             text_font: hsr_font_large
             text_color: 0xFFFFFF
+        # ---- 右下双键：提示音 / 屏显（Midea 开关 toggle，状态由数据帧 ab/ad 回显） ----
+        - button:
+            id: climate_beep_btn
+            align: top_left
+            x: 252
+            y: 188
+            width: 104
+            height: 40
+            bg_color: 0x16344A
+            border_width: 1
+            border_color: 0x2F6F8C
+            outline_width: 0
+            radius: 12
+            shadow_width: 0
+            on_click:
+              - mqtt.publish:
+                  topic: esphome/ha-smart-remote/state/set
+                  qos: 1
+                  payload: !lambda |-
+                    // climate.<dev>_climate → switch.<dev>_prompt_tone
+                    std::string ce = id(hsr_target_entity).c_str();
+                    size_t d1 = ce.find('.');
+                    std::string dev = ce.substr(d1 + 1, ce.find('_', d1 + 1) - d1 - 1);
+                    char b[160];
+                    snprintf(b, sizeof(b),
+                      "{\"entity\":\"switch.%s_prompt_tone\",\"service\":\"switch/toggle\",\"data\":{}}",
+                      dev.c_str());
+                    return std::string(b);
+            widgets:
+              - label:
+                  id: climate_beep_icon
+                  align: center
+                  x: -26
+                  text: "\U000F057E"
+                  text_font: mdi_icons_20
+                  text_color: 0x8AA6C8
+              - label:
+                  id: climate_beep_txt
+                  align: center
+                  x: 14
+                  text: "提示音"
+                  text_font: hsr_font_medium
+                  text_color: 0x8AA6C8
+        - button:
+            id: climate_disp_btn
+            align: top_left
+            x: 356
+            y: 188
+            width: 104
+            height: 40
+            bg_color: 0x16344A
+            border_width: 1
+            border_color: 0x2F6F8C
+            outline_width: 0
+            radius: 12
+            shadow_width: 0
+            on_click:
+              - mqtt.publish:
+                  topic: esphome/ha-smart-remote/state/set
+                  qos: 1
+                  payload: !lambda |-
+                    // climate.<dev>_climate → switch.<dev>_screen_display
+                    std::string ce = id(hsr_target_entity).c_str();
+                    size_t d1 = ce.find('.');
+                    std::string dev = ce.substr(d1 + 1, ce.find('_', d1 + 1) - d1 - 1);
+                    char b[160];
+                    snprintf(b, sizeof(b),
+                      "{\"entity\":\"switch.%s_screen_display\",\"service\":\"switch/toggle\",\"data\":{}}",
+                      dev.c_str());
+                    return std::string(b);
+            widgets:
+              - label:
+                  id: climate_disp_icon
+                  align: center
+                  x: -26
+                  text: "\U000F0379"
+                  text_font: mdi_icons_20
+                  text_color: 0x8AA6C8
+              - label:
+                  id: climate_disp_txt
+                  align: center
+                  x: 14
+                  text: "屏显"
+                  text_font: hsr_font_medium
+                  text_color: 0x8AA6C8
         # ---- 底部四键：制冷 ----
         - button:
             id: climate_mode_cool_btn

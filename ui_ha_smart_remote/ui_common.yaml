@@ -34,7 +34,7 @@ interval:
                 else if (w == "hail") w = "冰雹";
                 id(hsr_weather_cn) = w;
 
-            # ---------- 时钟：9 个页面时间，分钟变化才刷新 ----------
+            # ---------- 时钟：10 个页面时间，分钟变化才刷新 ----------
             - lambda: |-
                 static std::string last_clock;
                 // now() 含时区换算，原来每秒调用 3 次；统一取一次复用
@@ -55,8 +55,9 @@ interval:
                 lv_label_set_text(id(detail_curtain_datetime), t);
                 lv_label_set_text(id(detail_climate_datetime), t);
                 lv_label_set_text(id(music_datetime), t);
+                lv_label_set_text(id(audio_datetime), t);
 
-            # ---------- 顶栏天气温度：9 个页面，内容变化才刷新 ----------
+            # ---------- 顶栏天气温度：10 个页面，内容变化才刷新 ----------
             - lambda: |-
                 static std::string last_wx;
                 char b[32];
@@ -79,6 +80,7 @@ interval:
                 lv_label_set_text(id(climate_datetime_weather), t);
                 lv_label_set_text(id(detail_climate_datetime_weather), t);
                 lv_label_set_text(id(music_weather), t);
+                lv_label_set_text(id(audio_weather), t);
 
             # ---------- 首页 WIFI 图标：实时查询连接状态，变化才刷新 ----------
             # 不再依赖 on_connect/on_disconnect 回调变量：fallback AP 建立或
@@ -242,10 +244,10 @@ interval:
                 lv_obj_set_style_bg_color(id(scene_line_cau),  lv_color_hex(act_cau ? 0xFFFFFF : 0xFFD54F), 0);
                 lv_obj_set_style_text_color(id(scene_icon_cau),  lv_color_hex(act_cau ? 0xFFFFFF : 0xFFD54F), 0);
                 lv_obj_set_style_text_color(id(scene_text_cau), lv_color_hex(0xFFFFFF), 0);   // 12-01：按键文字恒白（与其他页一致）
-                // 二级灯光卡：左侧竖线与图标同色（开=橙 / 关=白）
+                // 二级灯光卡：左侧竖线与图标同色（开=橙 / 关=灰，对齐空调二级卡关机灰）
                 auto set_lamp_icon = [](lv_obj_t* obj, lv_obj_t* ln, float v, uint32_t on_color) {
                   bool on = std::isfinite(v) && v > 0.5f;
-                  uint32_t col = on ? on_color : 0xFFFFFF;
+                  uint32_t col = on ? on_color : 0x8AA6C8;
                   lv_obj_set_style_text_color(obj, lv_color_hex(col), 0);
                   lv_obj_set_style_bg_color(ln, lv_color_hex(col), 0);
                 };
@@ -341,6 +343,29 @@ interval:
                   lv_obj_set_style_text_color(txts[i], lv_color_hex(act ? cols[i] : 0xFFFFFF), 0);
                 }
 
+            # ---------- 空调三级页：提示音/屏显开关高亮（数据帧 ab1..ad4，变化或切页才写） ----------
+            - lambda: |-
+                const char* ent = id(hsr_target_entity).c_str();
+                int bp, dp;
+                if (strcmp(ent, "climate.ac_01") == 0)      { bp = id(ac_beep1); dp = id(ac_disp1); }
+                else if (strcmp(ent, "climate.ac_02") == 0) { bp = id(ac_beep2); dp = id(ac_disp2); }
+                else if (strcmp(ent, "climate.ac_03") == 0) { bp = id(ac_beep3); dp = id(ac_disp3); }
+                else if (strcmp(ent, "climate.ac_04") == 0) { bp = id(ac_beep4); dp = id(ac_disp4); }
+                else { bp = -1; dp = -1; }
+                static int last_bp = -99, last_dp = -99;
+                static std::string last_ent;
+                if (bp == last_bp && dp == last_dp && last_ent == id(hsr_target_entity)) return;
+                last_bp = bp; last_dp = dp; last_ent = id(hsr_target_entity);
+                // on=青底白字高亮；off=默认蓝底灰字；-1=未知按默认处理
+                lv_obj_set_style_bg_color(id(climate_beep_btn), lv_color_hex(bp == 1 ? 0x24557A : 0x16344A), 0);
+                lv_obj_set_style_border_color(id(climate_beep_btn), lv_color_hex(bp == 1 ? 0x4FC3F7 : 0x2F6F8C), 0);
+                lv_obj_set_style_text_color(id(climate_beep_icon), lv_color_hex(bp == 1 ? 0x4FC3F7 : 0x8AA6C8), 0);
+                lv_obj_set_style_text_color(id(climate_beep_txt), lv_color_hex(bp == 1 ? 0xFFFFFF : 0x8AA6C8), 0);
+                lv_obj_set_style_bg_color(id(climate_disp_btn), lv_color_hex(dp == 1 ? 0x24557A : 0x16344A), 0);
+                lv_obj_set_style_border_color(id(climate_disp_btn), lv_color_hex(dp == 1 ? 0x4FC3F7 : 0x2F6F8C), 0);
+                lv_obj_set_style_text_color(id(climate_disp_icon), lv_color_hex(dp == 1 ? 0x4FC3F7 : 0x8AA6C8), 0);
+                lv_obj_set_style_text_color(id(climate_disp_txt), lv_color_hex(dp == 1 ? 0xFFFFFF : 0x8AA6C8), 0);
+
             # ---------- 灯光三级页格子状态：图标/装饰线同色，开=橙 / 关=灰 ----------
             - lambda: |-
                 static lv_obj_t* cell[] = {
@@ -394,27 +419,28 @@ interval:
                 const bool stale = (millis() - id(hsr_data_last_ms) > 15000);
                 if (stale == last_stale) return;
                 last_stale = stale;
-                lv_obj_set_hidden(id(hsr_offline_icon), !stale);
-                lv_obj_set_hidden(id(hsr_offline_text), !stale);
-
-            # ---------- 无操作回家居页：与熄屏完全同一时间基准（Sleep Timeout 实体实时值） ----------
-            # 屏已休眠时静默切页，唤醒即家居；触摸长按/刚唤醒时 hold_until 保护，避免误切
-            - if:
-                condition:
-                  lambda: |-
-                    return !id(hsr_touch_active)
-                           && millis() > id(hsr_hold_until)
-                           && (millis() - id(hsr_last_touch_ms) >
-                               (uint32_t) (id(hsr_sleep_timeout).state * 1000.0f));
-                then:
-                  - if:
-                      condition:
-                        not:
-                          - lvgl.page.is_showing: dashboard_page
-                      then:
-                        - lvgl.page.show: dashboard_page
+                // LVGL 9.5+ 用 set_flag；旧版用 set_hidden，兼容两个编译环境
+                // stale=数据超时(离线)→显示图标；在线→隐藏
+                if (stale) {
+                  #if LVGL_VERSION_MAJOR > 9 || (LVGL_VERSION_MAJOR == 9 && LVGL_VERSION_MINOR >= 5)
+                  lv_obj_set_flag(id(hsr_offline_icon), LV_OBJ_FLAG_HIDDEN, false);
+                  lv_obj_set_flag(id(hsr_offline_text), LV_OBJ_FLAG_HIDDEN, false);
+                  #else
+                  lv_obj_set_hidden(id(hsr_offline_icon), false);
+                  lv_obj_set_hidden(id(hsr_offline_text), false);
+                  #endif
+                } else {
+                  #if LVGL_VERSION_MAJOR > 9 || (LVGL_VERSION_MAJOR == 9 && LVGL_VERSION_MINOR >= 5)
+                  lv_obj_set_flag(id(hsr_offline_icon), LV_OBJ_FLAG_HIDDEN, true);
+                  lv_obj_set_flag(id(hsr_offline_text), LV_OBJ_FLAG_HIDDEN, true);
+                  #else
+                  lv_obj_set_hidden(id(hsr_offline_icon), true);
+                  lv_obj_set_hidden(id(hsr_offline_text), true);
+                  #endif
+                }
 
             # ---------- 自动熄屏（数据帧在线不受影响）----------
+            # 注：原「无操作回家居页」已按需求移除（2026-12-05），页面停留位置完全由用户操作决定
             - if:
                 condition:
                   lambda: |-
