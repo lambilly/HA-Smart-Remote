@@ -256,8 +256,8 @@ lvgl:
             on_press:
               - script.execute:
                   id: hsr_set
-                  entity: "script.hsr_scene_rest"
-                  service: "script/turn_on"
+                  entity: "button.quick_rest"
+                  service: "button/press"
                   data: "{}"
             widgets:
               - obj:
@@ -300,8 +300,8 @@ lvgl:
             on_press:
               - script.execute:
                   id: hsr_set
-                  entity: "script.hsr_scene_away"
-                  service: "script/turn_on"
+                  entity: "button.quick_leave"
+                  service: "button/press"
                   data: "{}"
             widgets:
               - obj:

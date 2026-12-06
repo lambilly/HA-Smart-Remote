@@ -54,9 +54,9 @@ automation:
         # 只开一盏灯脚本
         - script.hsr_light_on_one
         - script.hsr_media_cmd
-        # 场景四卡（与中控右列同款）
-        - script.hsr_scene_away
-        - script.hsr_scene_rest
+        # 场景离家/休息：直接按下概览同款按钮，由按钮触发 quick_* 事件
+        - button.quick_leave
+        - button.quick_rest
         - script.hsr_scene_voice
         - script.hsr_scene_motion
         # 场景页新增两键（与中控右侧边栏同源）：电视开关 / 窗帘自动
