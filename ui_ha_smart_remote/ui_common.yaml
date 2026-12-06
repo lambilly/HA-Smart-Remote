@@ -259,20 +259,17 @@ interval:
                   lv_obj_set_style_text_color(obj, lv_color_hex(col), 0);
                   lv_obj_set_style_bg_color(ln, lv_color_hex(col), 0);
                 };
-                // 二级空调卡：图标 + 顶部横线随开关机与模式变色
+                // 二级空调卡：只让图标 + 顶部横线随开关机与模式变色
                 //   关=灰 / 制冷=亮蓝 / 制热=橙 / 其他模式(auto/dry/fan)=沿用蓝
-                // 卡片底色边框同步（暖色底 0x3A2A14 与冷色底 0x143A4E 区分）
-                auto set_climate_icon = [](lv_obj_t* obj, lv_obj_t* ln, lv_obj_t* card, float v, int md) {
+                // 卡片底色与外框线保持静态配置（0x16345C / 0x2A5A8C / 1px），不随状态改变
+                auto set_climate_icon = [](lv_obj_t* obj, lv_obj_t* ln, float v, int md) {
                   bool on = std::isfinite(v) && v > 0.5f;
-                  uint32_t ic, bd, cbg;
-                  if (!on)          { ic = 0x8AA6C8; bd = 0x2A5A8C; cbg = 0x16345C; }
-                  else if (md == 2) { ic = 0xFFA726; bd = 0xFFA726; cbg = 0x3A2A14; }
-                  else              { ic = 0x4FC3F7; bd = 0x4FC3F7; cbg = 0x143A4E; }
+                  uint32_t ic;
+                  if (!on)          { ic = 0x8AA6C8; }
+                  else if (md == 2) { ic = 0xFFA726; }
+                  else              { ic = 0x4FC3F7; }
                   lv_obj_set_style_text_color(obj, lv_color_hex(ic), 0);
                   lv_obj_set_style_bg_color(ln, lv_color_hex(ic), 0);
-                  lv_obj_set_style_bg_color(card, lv_color_hex(cbg), 0);
-                  lv_obj_set_style_border_color(card, lv_color_hex(bd), 0);
-                  lv_obj_set_style_border_width(card, on ? 2 : 1, 0);
                 };
                 set_lamp_icon(id(icon_light_1), id(line_light_1), id(dev_l1), 0xFFA726);
                 set_lamp_icon(id(icon_light_2), id(line_light_2), id(dev_l2), 0xFFA726);
@@ -291,10 +288,10 @@ interval:
                 set_cover_icon(id(icon_cover_4), id(line_cover_4), id(dev_c4), blind_on, blind_off);
                 set_cover_icon(id(icon_cover_5), id(line_cover_5), id(dev_c5), blind_on, blind_off);
                 set_cover_icon(id(icon_cover_6), id(line_cover_6), id(dev_c6), cloth_on, cloth_off);
-                set_climate_icon(id(icon_climate_1), id(climate_line_1), id(climate_card_1), id(dev_a1), id(ac_md1));
-                set_climate_icon(id(icon_climate_2), id(climate_line_2), id(climate_card_2), id(dev_a2), id(ac_md2));
-                set_climate_icon(id(icon_climate_3), id(climate_line_3), id(climate_card_3), id(dev_a3), id(ac_md3));
-                set_climate_icon(id(icon_climate_4), id(climate_line_4), id(climate_card_4), id(dev_a4), id(ac_md4));
+                set_climate_icon(id(icon_climate_1), id(climate_line_1), id(dev_a1), id(ac_md1));
+                set_climate_icon(id(icon_climate_2), id(climate_line_2), id(dev_a2), id(ac_md2));
+                set_climate_icon(id(icon_climate_3), id(climate_line_3), id(dev_a3), id(ac_md3));
+                set_climate_icon(id(icon_climate_4), id(climate_line_4), id(dev_a4), id(ac_md4));
 
             # ---------- 空调三级页：当前室温（按选中空调取各自 current_temperature，at1..at4；NAN 显示 --） ----------
             - lambda: |-
