@@ -539,7 +539,7 @@ lvgl:
                   qos: 1
                   payload: !lambda |-
                     char b[256];
-                    static const char* FMS[] = {"quiet", "low", "medium", "high"};
+                    static const char* FMS[] = {"silent", "low", "medium", "high"};
                     int nxt = (id(hsr_ac_fan) + 1) % 4;
                     snprintf(b, sizeof(b),
                       "{\"entity\":\"%s\",\"service\":\"climate/set_fan_mode\","
