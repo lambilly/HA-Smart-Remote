@@ -222,8 +222,10 @@ homeassistant:
 | `hsr_display_control.yaml` | 屏幕自身设置：开关 / 亮度 / 熄屏超时 / 自动熄屏 | 否 |
 | `hsr_display_notify_bridge.yaml` | HA → 屏通知（脚本 / 事件桥 / notify 三条入口） | 否 |
 | `hsr_display_online.yaml` | 在线状态与心跳 | 否 |
-| `hsr_scenes.yaml` / `hsr_scripts.yaml` | 场景与脚本（回家 / 离家 / 睡眠 / 语音映射） | 可选 |
+| `hsr_scenes.yaml` | 场景（回家 / 离家 / 睡眠 / 语音映射） | 可选 |
 | `hsr_tts.yaml` | TTS 播报 | 可选，可换引擎 |
+
+> **注意 `hsr_scripts.yaml` 的部署位置**：它必须合并进 HA 的 `scripts.yaml`（`configuration.yaml` 里 `script: !include scripts.yaml`），**不能**放进 `packages/` 目录。`packages: !include_dir_named packages` 会把包内每个顶层键当作 integration 域加载，脚本 id（如 `hsr_scene_away`）放在那里会导致 HA 报 `Integration 'hsr_scene_away' not found`。其余 `hsr_*.yaml` 才放 `packages/`。
 | `lovelace_hsr_control_card.yaml` | 手机端控制卡片 | 放 `www/`，手动加仪表盘 |
 
 ### 4. 实体占位符与回填

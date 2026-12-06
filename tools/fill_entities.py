@@ -86,6 +86,8 @@ def main():
         shutil.copyfile(MAP, os.path.join(args.out, "ha", "ENTITIES.local.md"))
     print("\n完成：%d 处替换，输出目录 %s" % (total, args.out))
     print("部署：ha/*.yaml → HA 的 packages/；ui_ha_smart_remote/*.yaml → ESPHome 固件目录后重新编译。")
+    print("注意：ha/hsr_scripts.yaml 是例外——必须合并到 HA 的 scripts.yaml（script: !include scripts.yaml），")
+    print("      切勿放进 packages/，否则 HA 会把脚本 id 当 integration 加载，报 Integration not found。")
     print("注意：该目录含真实 entity_id，切勿提交到公开仓库。")
 
 
