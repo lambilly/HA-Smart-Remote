@@ -1,14 +1,12 @@
 # ==========================================================
-# 页面 1：家居（默认首页）
-#   6 个标准行，高度均分：320 - 上边距5 - 下边距5 - 5个间距×3 = 295
-#   295 / 6 = 49 余 1 → 余数给首行：行1 高 50，其余 49
+# 页面 1：家居（版式与 HPH page_dashboard.yaml 对齐）
+#   内容区左右边距 10px，行1 y49 起；顶部返回箭头回概览菜单，标题 y12
 #   行1：中文时间 | 天气与温度 | 上证指数      （字号：small）
 #   行2：服务器 / 网关 / AP / 设备 四格在线数   （字号：small）
 #   行3：居家模式 | 车位状态                   （字号：medium）
 #   行4：左列「电灯/窗帘」跨两行(101) | 中列「空调/电器」跨两行(101)
 #        | 右列上下两个标准行：在线设备 A / 在线设备 B（通用格，名称由 HA 下发）
 #   行5：（左中列已跨行占用）右列下半，行4~行5 合成一个 101 高的视觉块
-#   行6：TAB 导航（家居 | 网络 | 系统）         （字号：medium）
 # 依赖 hsr_common.yaml 里的字体与全局变量
 # ==========================================================
 
@@ -29,9 +27,9 @@ lvgl:
       widgets:
         # ============ 行1：时间 / 天气 / 上证指数 (y45 h50) ============
         - obj:
-            x: 5
-            y: 45
-            width: 470
+            x: 10
+            y: 49
+            width: 460
             height: 50
             bg_color: 0x16345C
             border_width: 1
@@ -81,6 +79,8 @@ lvgl:
               - label:
                   id: home_stock_label
                   align: left_mid
+                  long_mode: CLIP
+                  width: 78
                   x: 377
                   text: "--"
                   text_font: hsr_font_medium
@@ -88,9 +88,9 @@ lvgl:
 
         # ============ 行2：四格设备在线数 (y101 h41) ============
         - obj:
-            x: 5
-            y: 101
-            width: 105
+            x: 10
+            y: 105
+            width: 106
             height: 41
             bg_color: 0x16345C
             border_width: 1
@@ -115,9 +115,9 @@ lvgl:
                   text_color: 0xFFFFFF
                   recolor: true
         - obj:
-            x: 126
-            y: 101
-            width: 105
+            x: 128
+            y: 105
+            width: 106
             height: 41
             bg_color: 0x16345C
             border_width: 1
@@ -142,9 +142,9 @@ lvgl:
                   text_color: 0xFFFFFF
                   recolor: true
         - obj:
-            x: 249
-            y: 101
-            width: 105
+            x: 246
+            y: 105
+            width: 106
             height: 41
             bg_color: 0x16345C
             border_width: 1
@@ -155,7 +155,7 @@ lvgl:
               - label:
                   id: home_ap_icon
                   align: left_mid
-                  x: -3
+                  x: 0
                   text: "\U000F011C"
                   text_font: mdi_icons_20
                   height: 18
@@ -169,9 +169,9 @@ lvgl:
                   text_color: 0xFFFFFF
                   recolor: true
         - obj:
-            x: 370
-            y: 101
-            width: 105
+            x: 364
+            y: 105
+            width: 106
             height: 41
             bg_color: 0x16345C
             border_width: 1
@@ -198,9 +198,9 @@ lvgl:
 
         # ============ 行3：居家模式 | 车位状态 (y150 h49) ============
         - obj:
-            x: 5
-            y: 150
-            width: 233
+            x: 10
+            y: 154
+            width: 227
             height: 49
             bg_color: 0x16345C
             border_width: 1
@@ -217,7 +217,7 @@ lvgl:
                   height: 18
                   text_color: 0xFFFFFF
               # 居家模式 + 音量 + 活动轨迹，用 recolor 单 label 实现分段着色：
-              #   "#59D98B 在家# #5AA9FF 90%# #FFD54F 客厅#"
+              #   "#FFB74D 在家# #FFFFFF 客厅# #59D98B 90%#"
               # 具体配色规则见下方 lambda 注释（11-02 起：模式四色动态 / 音量固定蓝 / 轨迹白）。
               - label:
                   id: home_mode_label
@@ -228,9 +228,9 @@ lvgl:
                   text_color: 0xFFFFFF
                   recolor: true
         - obj:
-            x: 241
-            y: 150
-            width: 234
+            x: 243
+            y: 154
+            width: 227
             height: 49
             bg_color: 0x16345C
             border_width: 1
@@ -239,7 +239,7 @@ lvgl:
             scrollable: false
             widgets:
               # 左栏一行：图标 + "车位状态: 空闲"（垂直居中，位置与改造前一致）
-              # 右栏两行：两车公里数（12px，右对齐），黄=轩逸 / 粉=比亚迪
+              # 右栏两行：两车公里数（12px，右对齐），青=轩逸 / 粉=比亚迪
               - label:
                   id: home_parking_icon
                   align: left_mid
@@ -247,7 +247,7 @@ lvgl:
                   text: "\U000F010B"
                   text_font: mdi_icons_20
                   height: 18
-                  y: -1          # 车位图标字形重心偏高，单独上提 1px 与文字对齐
+                  y: -1
                   text_color: 0xFFB74D
               - label:
                   id: home_parking_label
@@ -257,20 +257,24 @@ lvgl:
                   text_font: hsr_font_medium
                   text_color: 0xFFFFFF
                   recolor: true
-              # 右栏：两行公里数上下排列，右边缘距卡片外侧 3px；左列距左侧 2px
+              # 右栏：两行公里数上下排列；固定宽 80 右对齐，右缘与卡片边框平齐（文本变长也保持贴边）
               - label:
                   id: home_xuanyi_dist_label
                   align: right_mid
-                  x: -3
+                  x: 0
                   y: -8
+                  width: 80
+                  text_align: right
                   text: "--"
                   text_font: hsr_font_small
                   text_color: 0x757575
               - label:
                   id: home_byd_dist_label
                   align: right_mid
-                  x: -3
+                  x: 0
                   y: 8
+                  width: 80
+                  text_align: right
                   text: "--"
                   text_font: hsr_font_small
                   text_color: 0x757575
@@ -279,9 +283,9 @@ lvgl:
         # 154x101 内：标题占顶部 17px，四行在下方 84px 内等分 21px/行
         # align:left_mid 的 y 相对框中线(50.5)：标题 -42，横线 y=9，四行 -22 / -2 / +18 / +38
         - obj:
-            x: 5
-            y: 207
-            width: 154
+            x: 10
+            y: 211
+            width: 148
             height: 101
             bg_color: 0x16345C
             border_width: 1
@@ -391,9 +395,9 @@ lvgl:
         # ============ 行4~行5 中列：今日能耗（跨两行 h101：标题 + 四行） ============
         # 电压 / 水压 / 用气 / 用电（10-31 十九轮改序）；四行等分 21px/行，y：-27 / -6 / +15 / +36
         - obj:
-            x: 162
-            y: 207
-            width: 154
+            x: 168
+            y: 211
+            width: 148
             height: 101
             bg_color: 0x16345C
             border_width: 1
@@ -503,11 +507,11 @@ lvgl:
 
         # ============ 行4~行5 右侧上格：在线设备 A (y207 h49) ============
         # 通用格：名称由 HA 下发（device_a_name），留空显示「Nova13」；超长截断
-        # 图标固定天蓝；名称与状态同一行（名称左、状态右），在线绿/离线灰
+        # 图标固定青色；名称+状态合并一行（recolor），在线绿/离线灰
         - obj:
-            x: 319
-            y: 207
-            width: 156
+            x: 326
+            y: 211
+            width: 144
             height: 49
             bg_color: 0x16345C
             border_width: 1
@@ -518,36 +522,30 @@ lvgl:
               - label:
                   id: home_dev_a_icon
                   align: left_mid
-                  x: 4
+                  x: -1
                   text: "\U000F0815"
                   text_font: mdi_icons_20
                   height: 18
-                  text_color: 0x7BC8FF
-              # 名称与状态同一行（16px）：名称 x26 宽 58 超出省略，状态 x88
+                  text_color: 0x5AA9FF
+              # 名称+状态合并一行（recolor），跟其他卡风格一致：图标贴左、文字紧跟
               - label:
                   id: home_dev_a_name
                   align: left_mid
-                  x: 26
-                  width: 58
+                  x: 19
+                  width: 116
                   long_mode: DOT
-                  text: "Phone-A"
+                  text: "Nova13"
                   text_font: hsr_font_medium
                   text_color: 0xFFFFFF
-              - label:
-                  id: home_dev_a_state
-                  align: left_mid
-                  x: 88
-                  text: "--"
-                  text_font: hsr_font_medium
-                  text_color: 0x757575
+                  recolor: true
 
         # ============ 行4~行5 右侧下格：在线设备 B (y259 h49) ============
         # 通用格：名称由 HA 下发（device_b_name），留空显示「Nova12」；超长截断
-        # 图标固定紫色；名称与状态同一行（名称左、状态右），在线绿/离线灰
+        # 图标固定粉色；名称+状态合并一行（recolor），在线绿/离线灰
         - obj:
-            x: 319
-            y: 259
-            width: 156
+            x: 326
+            y: 263
+            width: 144
             height: 49
             bg_color: 0x16345C
             border_width: 1
@@ -558,28 +556,22 @@ lvgl:
               - label:
                   id: home_dev_b_icon
                   align: left_mid
-                  x: 4
+                  x: -1
                   text: "\U000F0815"
                   text_font: mdi_icons_20
                   height: 18
-                  text_color: 0xB39DFF
-              # 名称与状态同一行（16px）：名称 x26 宽 58 超出省略，状态 x88
+                  text_color: 0xFF7EB3
+              # 名称+状态合并一行（recolor），跟其他卡风格一致：图标贴左、文字紧跟
               - label:
                   id: home_dev_b_name
                   align: left_mid
-                  x: 26
-                  width: 58
+                  x: 19
+                  width: 116
                   long_mode: DOT
-                  text: "Phone-B"
+                  text: "Nova12"
                   text_font: hsr_font_medium
                   text_color: 0xFFFFFF
-              - label:
-                  id: home_dev_b_state
-                  align: left_mid
-                  x: 88
-                  text: "--"
-                  text_font: hsr_font_medium
-                  text_color: 0x757575
+                  recolor: true
 
         # ============ 左上角返回（与其他三级页同款） ============
         - button:
@@ -605,7 +597,7 @@ lvgl:
         - label:
             align: top_left
             x: 68
-            y: 14
+            y: 12
             text: "家居动态"
             text_font: hsr_font_medium
             text_color: 0xFF7EB3
@@ -773,29 +765,27 @@ interval:
             lv_obj_set_style_text_color(id(home_mode_icon),
                                         lv_color_hex((uint32_t) strtoul(mcol, nullptr, 16)), 0);
 
-            // 音量百分比（10-31 二十轮改位）：sensor.home_mode 的 volume_percent 属性
-            //   位置在**模式之后、活动轨迹之前**；11-02 用户定：改为固定色 蓝 5AA9FF
-            //   （语音/声音语义色，与四种模式色均不撞），不再随模式字变色；
+            // 音量百分比：sensor.home_mode 的 volume_percent 属性
+            //   位置在**活动轨迹（书房）之后**（与轨迹对调）；固定色 绿 59D98B；
             //   属性缺失时不显示（不占位、也不出 --）
             char vseg[32] = "";
             if (std::isfinite(id(ha_mode_volume).state))
-              snprintf(vseg, sizeof(vseg), " #5AA9FF %.0f%%#", id(ha_mode_volume).state);
+              snprintf(vseg, sizeof(vseg), " #59D98B %.0f%%#", id(ha_mode_volume).state);
 
             if (has_act && has_mode) {
-              snprintf(mbuf, sizeof(mbuf), "#%s %s#%s #FFFFFF %s#", mcol, m.c_str(), vseg, a.c_str());
+              snprintf(mbuf, sizeof(mbuf), "#%s %s# #FFFFFF %s#%s", mcol, m.c_str(), a.c_str(), vseg);
             } else if (has_act) {
-              // 无模式状态时 mcol 为白，百分比仍排在轨迹之前
-              snprintf(mbuf, sizeof(mbuf), "%s #FFFFFF %s#", vseg[0] ? vseg + 1 : "", a.c_str());
+              snprintf(mbuf, sizeof(mbuf), "#FFFFFF %s#%s", a.c_str(), vseg);
             } else if (has_mode) {
               // 无活动轨迹：占位 "--" 用灰，与车位/电灯等无数据写法一致
-              snprintf(mbuf, sizeof(mbuf), "#%s %s#%s #757575 --#", mcol, m.c_str(), vseg);
+              snprintf(mbuf, sizeof(mbuf), "#%s %s# #757575 --#%s", mcol, m.c_str(), vseg);
             } else {
-              snprintf(mbuf, sizeof(mbuf), "#FFFFFF 居家模式# #757575 --#");
+              snprintf(mbuf, sizeof(mbuf), "#FFFFFF 居家模式# #757575 --#%s", vseg);
             }
             HSR_SET_TEXT_HOME(id(home_mode_label), mbuf);
           }
           // 车位状态着色（10-31 十二轮，用户定）：**状态字随图标一起变色**
-          //   空闲=绿 59D98B / 比亚迪=粉 FF80AB / 轩逸=黄 FFD54F / 其他与无数据=白
+          //   空闲=绿 59D98B / 比亚迪=粉 FF80AB / 轩逸=青 5AA9FF / 其他与无数据=白
           //   前缀"车位状态:"恒白；无数据仅 "--" 内联灰
           {
             const std::string& pk = id(ha_parking_status).state;
@@ -805,7 +795,7 @@ interval:
             if (has_pk) {
               if      (pk.find("空")     != std::string::npos) pkc = 0x59D98B;
               else if (pk.find("比亚迪") != std::string::npos) pkc = 0xFF80AB;
-              else if (pk.find("轩逸")   != std::string::npos) pkc = 0xFFD54F;
+              else if (pk.find("轩逸")   != std::string::npos) pkc = 0x5AA9FF;
               snprintf(buf, sizeof(buf), "车位状态: #%02X%02X%02X %s#",
                        (unsigned) ((pkc >> 16) & 0xFF), (unsigned) ((pkc >> 8) & 0xFF),
                        (unsigned) (pkc & 0xFF), pk.c_str());
@@ -819,7 +809,7 @@ interval:
           }
 
           // 车辆距离（车位卡右栏上下两行，12px，只显示"数值+km"）：
-          //   黄 FFD54F = 轩逸 / 粉 FF80AB = 比亚迪，颜色即身份
+          //   青 5AA9FF = 轩逸 / 粉 FF80AB = 比亚迪，颜色即身份
           //   无数据显示灰 "--"
           auto set_dist = [](lv_obj_t* lbl, esphome::sensor::Sensor* s, uint32_t color) {
             char b[24];
@@ -832,7 +822,7 @@ interval:
             }
             HSR_SET_TEXT_HOME(lbl, b);
           };
-          set_dist(id(home_xuanyi_dist_label), id(ha_xuanyi_dist), 0xFFD54F);
+          set_dist(id(home_xuanyi_dist_label), id(ha_xuanyi_dist), 0x5AA9FF);
           set_dist(id(home_byd_dist_label),    id(ha_byd_dist),    0xFF80AB);
 
           // ===== 行4/行5 左列：设备计数（格式：电灯: 2/34盏）=====
@@ -877,23 +867,19 @@ interval:
           // 水压 sensor.water_usage（bar）
           fmt_val(id(home_water_pressure_label), "水压", id(ha_water_pressure).state, "bar", 1);
 
-          // ===== 右列：在线设备两格（通用槽位，名称由 HA 下发；图标颜色固定）=====
-          // 有状态才判断在线/离线；实体缺失时显示 "--"
-          auto set_dev_state = [](lv_obj_t* state_lbl, esphome::binary_sensor::BinarySensor* bs) {
-            if (!bs->has_state()) {
-              HSR_SET_TEXT_HOME(state_lbl, "--");
-              HSR_SET_COLOR_HOME(state_lbl, lv_color_hex(0x757575));
-              return;
-            }
-            HSR_SET_TEXT_HOME(state_lbl, bs->state ? "在线" : "离线");
-            HSR_SET_COLOR_HOME(state_lbl, lv_color_hex(bs->state ? 0x59D98B : 0x757575));
+          // ===== 右列：在线设备两格（通用槽位；图标颜色固定）=====
+          // 名称+状态合并一行（recolor）：在线绿 / 离线灰 / 实体缺失 "--"；HA 下发优先，留空回退
+          auto set_dev_info = [](lv_obj_t* info_lbl, const std::string& name, const char* fallback,
+                                 esphome::binary_sensor::BinarySensor* bs) {
+            char b[96];
+            const char* nm = name.empty() ? fallback : name.c_str();
+            if (!bs->has_state())
+              snprintf(b, sizeof(b), "%s #757575 --#", nm);
+            else if (bs->state)
+              snprintf(b, sizeof(b), "%s #59D98B 在线#", nm);
+            else
+              snprintf(b, sizeof(b), "%s #757575 离线#", nm);
+            HSR_SET_TEXT_HOME(info_lbl, b);
           };
-          set_dev_state(id(home_dev_a_state), id(ha_device_a_online));
-          set_dev_state(id(home_dev_b_state), id(ha_device_b_online));
-          // 名称：HA 下发优先（device_a_name / device_b_name），留空回退到「Nova13 / Nova12」
-          if (id(home_dev_a_name))
-            HSR_SET_TEXT_HOME(id(home_dev_a_name),
-                              id(hsr_device_a_name).empty() ? "Phone-A" : id(hsr_device_a_name).c_str());
-          if (id(home_dev_b_name))
-            HSR_SET_TEXT_HOME(id(home_dev_b_name),
-                              id(hsr_device_b_name).empty() ? "Phone-B" : id(hsr_device_b_name).c_str());
+          set_dev_info(id(home_dev_a_name), id(hsr_device_a_name), "Nova13", id(ha_device_a_online));
+          set_dev_info(id(home_dev_b_name), id(hsr_device_b_name), "Nova12", id(ha_device_b_online));

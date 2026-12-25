@@ -1,6 +1,6 @@
 # ==========================================================
 # HA Smart Remote (HSR) — 可移动全屋简控屏
-#   硬件：ESP32-S3 + ST7796S SPI 屏 + FT6336U 触摸 + MAX98357A + ASR-PRO，板级配置见 board/hardware.yaml
+#   硬件：ESP32-S3 + ST7796S SPI 屏 + FT6336U 触摸 + MAX98357A + ASR-PRO，板级配置见 board/board_hsr.yaml
 #   MQTT 统一根 esphome/ha-smart-remote，方向由路径语义区分：
 #     cmd/   = HA → 屏   frame / notify / light / bright / sleep / autosleep / wake
 #     state/ = 屏 → HA   status / logs / heartbeat / set
@@ -14,7 +14,7 @@ substitutions:
   topic_state: esphome/ha-smart-remote/state
 
 packages:
-  board: !include board/hardware.yaml
+  board: !include board/board_hsr.yaml
   page_home: !include ui_ha_smart_remote/page_home.yaml
   page_scene: !include ui_ha_smart_remote/page_scene.yaml
   page_light: !include ui_ha_smart_remote/page_light.yaml
@@ -157,7 +157,6 @@ mqtt:
           if (x["scene"].is<const char *>())   id(st_scene)           = x["scene"].as<const char *>();
           if (x["motion_on"].is<float>())      id(sc_motion_on)       = x["motion_on"].as<float>();
           if (x["sc_tv"].is<float>())          id(sc_tv)              = x["sc_tv"].as<float>();
-          if (x["sc_cau"].is<float>())         id(sc_cau)             = x["sc_cau"].as<float>();
           // 24 盏灯状态 lg0..lg23（顺序与 page_light 房间偏移表一致）
           for (int i = 0; i < 24; i++) {
             char k[8]; snprintf(k, sizeof(k), "lg%d", i);
@@ -214,6 +213,47 @@ mqtt:
           id(ac_rt2) = x["at2"].is<float>() ? x["at2"].as<float>() : NAN;
           id(ac_rt3) = x["at3"].is<float>() ? x["at3"].as<float>() : NAN;
           id(ac_rt4) = x["at4"].is<float>() ? x["at4"].as<float>() : NAN;
+          // 各台空调设定温度（数据帧 tt1..tt4，climate temperature 属性）：NAN=无值
+          id(ac_tt1) = x["tt1"].is<float>() ? x["tt1"].as<float>() : NAN;
+          id(ac_tt2) = x["tt2"].is<float>() ? x["tt2"].as<float>() : NAN;
+          id(ac_tt3) = x["tt3"].is<float>() ? x["tt3"].as<float>() : NAN;
+          id(ac_tt4) = x["tt4"].is<float>() ? x["tt4"].as<float>() : NAN;
+          // 各台空调风速档（数据帧 af1..af4，climate fan_mode 属性映射）：0=静音 1=低 2=中 3=高；null/缺失=-1 未知
+          id(ac_fan1) = x["af1"].is<float>() ? (int) x["af1"].as<float>() : -1;
+          id(ac_fan2) = x["af2"].is<float>() ? (int) x["af2"].as<float>() : -1;
+          id(ac_fan3) = x["af3"].is<float>() ? (int) x["af3"].as<float>() : -1;
+          id(ac_fan4) = x["af4"].is<float>() ? (int) x["af4"].as<float>() : -1;
+          // 外部（APP/遥控器/语音）改温回灌：选中空调的设定温度变化时同步到三级页显示。
+          //   距上次屏内 ± 下发 ≥8s 才同步，避免屏上刚发的命令被旧帧回灌打架
+          if (millis() - id(hsr_climate_cmd_ms) > 8000) {
+            static const char* AE[4] = {"climate.ac_01", "climate.ac_02",
+                                        "climate.ac_03", "climate.ac_04"};
+            const float TT[4] = {id(ac_tt1), id(ac_tt2), id(ac_tt3), id(ac_tt4)};
+            for (int i = 0; i < 4; i++) {
+              if (id(hsr_target_entity) == AE[i] && std::isfinite(TT[i])) {
+                int v = (int) lroundf(TT[i]);
+                if (v >= 16 && v <= 30 && v != id(hsr_climate_temp)) {
+                  id(hsr_climate_temp) = v;
+                  if (id(climate_detail_page)->is_showing())
+                    lv_label_set_text_fmt(id(detail_climate_temp_num), "%d", id(hsr_climate_temp));
+                }
+              }
+            }
+          }
+          // 外部（APP/遥控器/语音）改风速回灌：选中空调的风速档变化时同步到三级页风扇键。
+          //   距上次屏内风速下发 ≥8s 才同步，避免屏上刚发的档位被旧帧回灌打架；
+          //   屏端无风速乐观闸门（fan_refresh 每次全量重绘），直接刷新即可
+          if (millis() - id(hsr_ac_fan_cmd_ms) > 8000) {
+            static const char* AE[4] = {"climate.ac_01", "climate.ac_02",
+                                        "climate.ac_03", "climate.ac_04"};
+            const int AF[4] = {id(ac_fan1), id(ac_fan2), id(ac_fan3), id(ac_fan4)};
+            for (int i = 0; i < 4; i++) {
+              if (id(hsr_target_entity) == AE[i] && AF[i] >= 0 && AF[i] <= 3 && AF[i] != id(hsr_ac_fan)) {
+                id(hsr_ac_fan) = AF[i];
+                if (id(lvgl_ready)) id(hsr_ac_fan_refresh).execute();
+              }
+            }
+          }
           // 各台空调提示音/屏显开关：数值则取（1/0），null/缺失则写 -1（未知，按默认样式）
           id(ac_beep1) = x["ab1"].is<float>() ? (int) x["ab1"].as<float>() : -1;
           id(ac_beep2) = x["ab2"].is<float>() ? (int) x["ab2"].as<float>() : -1;
@@ -552,12 +592,7 @@ globals:
     type: float
     restore_value: false
     initial_value: 'NAN'
-  # 场景页新增两键状态：电视开关 / 窗帘自动（数据帧 sc_tv / sc_cau）
   - id: sc_tv
-    type: float
-    restore_value: false
-    initial_value: 'NAN'
-  - id: sc_cau
     type: float
     restore_value: false
     initial_value: 'NAN'
@@ -676,6 +711,23 @@ globals:
     type: float
     restore_value: false
     initial_value: 'NAN'
+  # 空调设定温度（数据帧 tt1..tt4，climate temperature 属性；NAN=无值）：外部改温回灌用
+  - id: ac_tt1
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ac_tt2
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ac_tt3
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ac_tt4
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
   # 空调提示音/屏显开关（数据帧 ab1..ab4 / ad1..ad4，按 dev_a1..4 实体顺序）：
   #   1=on 0=off -1=未知；三级页右下双键据此高亮
   - id: ac_beep1
@@ -710,7 +762,24 @@ globals:
     type: int
     restore_value: false
     initial_value: '-1'
-  # 空调风速档（屏端本地乐观）：0=静音 1=低档 2=中档 3=高档；按键按 静音→低→中→高 循环，初始静音
+  # 空调风速档（数据帧 af1..af4，climate fan_mode 属性映射）：0=静音 1=低 2=中 3=高 -1=未知(auto)；外部改风速回灌用
+  - id: ac_fan1
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: ac_fan2
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: ac_fan3
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: ac_fan4
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  # 空调风速档（三级页显示值，按选中空调取自 ac_fanN）：0=静音 1=低档 2=中档 3=高档；按键按 静音→低→中→高 循环，初始静音
   - id: hsr_ac_fan
     type: int
     restore_value: false
@@ -786,6 +855,16 @@ globals:
     type: int
     restore_value: false
     initial_value: '26'
+  # 最近一次屏内空调 ± 下发的 millis() 时间戳：0=从未下发；回灌同步的 8s 宽限用
+  - id: hsr_climate_cmd_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  # 最近一次屏内风速键下发的 millis() 时间戳：外部改风速回灌的 8s 宽限用
+  - id: hsr_ac_fan_cmd_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
   - id: hsr_media_volume
     type: int
     restore_value: false
@@ -1324,6 +1403,12 @@ number:
     initial_value: 60
     optimistic: true
     unit_of_measurement: "s"
+
+button:
+  # 软件重启：软件重启不动 EN，屏幕靠 display 初始化正常点亮，便于免拆机重启。
+  - platform: restart
+    name: "Restart"
+    id: sys_restart
 
 switch:
   # 功放使能（MAX98357A SD 脚）：拉低 = 功放关断，空闲 3s 自动关，省电

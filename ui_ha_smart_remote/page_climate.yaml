@@ -16,6 +16,8 @@ script:
           if (v < 16) v = 16;
           if (v > 30) v = 30;
           id(hsr_climate_temp) = v;
+          // 记录下发时间戳：数据帧回灌同步在 8s 宽限期内不覆盖，避免旧帧打架
+          id(hsr_climate_cmd_ms) = millis();
       - lvgl.label.update:
           id: detail_climate_temp_num
           text: !lambda |-
@@ -118,6 +120,10 @@ lvgl:
               - lambda: |-
                   id(hsr_target_entity) = "climate.ac_01";
                   id(hsr_target_name) = "客厅空调";
+                  // 进页取 HA 当前设定温度（外部 APP/遥控器改温同步）；无数据(NAN)保持原值
+                  if (std::isfinite(id(ac_tt1))) id(hsr_climate_temp) = (int) lroundf(id(ac_tt1));
+                  // 进页取 HA 当前风速档（外部改风速同步）；无数据(-1)保持原值
+                  if (id(ac_fan1) >= 0) id(hsr_ac_fan) = id(ac_fan1);
               - lvgl.page.show: climate_detail_page
             widgets:
               - obj:
@@ -161,6 +167,8 @@ lvgl:
               - lambda: |-
                   id(hsr_target_entity) = "climate.ac_02";
                   id(hsr_target_name) = "主卧空调";
+                  if (std::isfinite(id(ac_tt2))) id(hsr_climate_temp) = (int) lroundf(id(ac_tt2));
+                  if (id(ac_fan2) >= 0) id(hsr_ac_fan) = id(ac_fan2);
               - lvgl.page.show: climate_detail_page
             widgets:
               - obj:
@@ -204,6 +212,8 @@ lvgl:
               - lambda: |-
                   id(hsr_target_entity) = "climate.ac_03";
                   id(hsr_target_name) = "次卧空调";
+                  if (std::isfinite(id(ac_tt3))) id(hsr_climate_temp) = (int) lroundf(id(ac_tt3));
+                  if (id(ac_fan3) >= 0) id(hsr_ac_fan) = id(ac_fan3);
               - lvgl.page.show: climate_detail_page
             widgets:
               - obj:
@@ -247,6 +257,8 @@ lvgl:
               - lambda: |-
                   id(hsr_target_entity) = "climate.ac_04";
                   id(hsr_target_name) = "书房空调";
+                  if (std::isfinite(id(ac_tt4))) id(hsr_climate_temp) = (int) lroundf(id(ac_tt4));
+                  if (id(ac_fan4) >= 0) id(hsr_ac_fan) = id(ac_fan4);
               - lvgl.page.show: climate_detail_page
             widgets:
               - obj:
@@ -441,20 +453,21 @@ lvgl:
             text: "--"
             text_font: hsr_font_large
             text_color: 0xFFFFFF
-        # ---- 右下双键：提示音 / 屏显（Midea 开关 toggle，状态由数据帧 ab/ad 回显） ----
+        # ---- 卡片上方双键：提示音 / 屏显（Midea 开关 toggle，状态由数据帧 ab/ad 回显） ----
+        #   34×34 正方形（同书房音响电源键风格）、顶边距13与标题距卡顶一致（y=65）、右缘 x=460、间隙 8
+        #   64×40 矩形、居中图标无文字；开启橙色、关闭灰色；右缘与关机键对齐
         - button:
             id: climate_beep_btn
             align: top_left
-            x: 252
-            y: 188
-            width: 104
-            height: 40
-            bg_color: 0x16344A
+            x: 384
+            y: 65
+            width: 34
+            height: 34
+            bg_color: 0x0E2036
             border_width: 1
-            border_color: 0x2F6F8C
+            border_color: 0x8AA6C8
             outline_width: 0
-            radius: 12
-            shadow_width: 0
+            radius: 8
             on_click:
               - mqtt.publish:
                   topic: esphome/ha-smart-remote/state/set
@@ -473,58 +486,41 @@ lvgl:
               - label:
                   id: climate_beep_icon
                   align: center
-                  x: -26
-                  text: "\U000F057E"
+                  text: "\U000F075F"
                   text_font: mdi_icons_20
-                  text_color: 0x8AA6C8
-              - label:
-                  id: climate_beep_txt
-                  align: center
-                  x: 14
-                  text: "提示音"
-                  text_font: hsr_font_medium
                   text_color: 0x8AA6C8
         - button:
             id: climate_disp_btn
             align: top_left
-            x: 356
-            y: 188
-            width: 104
-            height: 40
-            bg_color: 0x16344A
+            x: 426
+            y: 65
+            width: 34
+            height: 34
+            bg_color: 0x0E2036
             border_width: 1
-            border_color: 0x2F6F8C
+            border_color: 0x8AA6C8
             outline_width: 0
-            radius: 12
-            shadow_width: 0
+            radius: 8
             on_click:
               - mqtt.publish:
                   topic: esphome/ha-smart-remote/state/set
                   qos: 1
                   payload: !lambda |-
-                    // climate.<dev>_climate → switch.<dev>_screen_display
+                    // climate.<dev>_climate → switch.<dev>_screen_display_alternate（备用开关）
                     std::string ce = id(hsr_target_entity).c_str();
                     size_t d1 = ce.find('.');
                     std::string dev = ce.substr(d1 + 1, ce.find('_', d1 + 1) - d1 - 1);
                     char b[160];
                     snprintf(b, sizeof(b),
-                      "{\"entity\":\"switch.%s_screen_display\",\"service\":\"switch/toggle\",\"data\":{}}",
+                      "{\"entity\":\"switch.%s_screen_display_alternate\",\"service\":\"switch/toggle\",\"data\":{}}",
                       dev.c_str());
                     return std::string(b);
             widgets:
               - label:
                   id: climate_disp_icon
                   align: center
-                  x: -26
-                  text: "\U000F0379"
+                  text: "\U000F032C"
                   text_font: mdi_icons_20
-                  text_color: 0x8AA6C8
-              - label:
-                  id: climate_disp_txt
-                  align: center
-                  x: 14
-                  text: "屏显"
-                  text_font: hsr_font_medium
                   text_color: 0x8AA6C8
         # ---- 底部四键：制冷 ----
         - button:
@@ -536,10 +532,9 @@ lvgl:
             height: 52
             bg_color: 0x16344A
             border_width: 1
-            border_color: 0x2F6F8C
+            border_color: 0x8AA6C8
             outline_width: 0
             radius: 12
-            shadow_width: 0
             on_click:
               - mqtt.publish:
                   topic: esphome/ha-smart-remote/state/set
@@ -551,13 +546,20 @@ lvgl:
                       "\"data\":{\"hvac_mode\":\"cool\"}}",
                       id(hsr_target_entity).c_str());
                     return std::string(b);
+              - lambda: |-
+                  // 乐观更新本台空调模式码（制冷=1），数据帧 am1..am4 ≤5s 后校正
+                  const char* ent = id(hsr_target_entity).c_str();
+                  if (strcmp(ent, "climate.ac_01") == 0)      id(ac_md1) = 1;
+                  else if (strcmp(ent, "climate.ac_02") == 0) id(ac_md2) = 1;
+                  else if (strcmp(ent, "climate.ac_03") == 0) id(ac_md3) = 1;
+                  else if (strcmp(ent, "climate.ac_04") == 0) id(ac_md4) = 1;
             widgets:
               - label:
                   align: center
                   x: -26
                   text: "\U000F0717"
                   text_font: mdi_icons_20
-                  text_color: 0x4FC3F7
+                  text_color: 0x00B0FF
               - label:
                   id: climate_mode_cool_txt
                   align: center
@@ -575,10 +577,9 @@ lvgl:
             height: 52
             bg_color: 0x16344A
             border_width: 1
-            border_color: 0x2F6F8C
+            border_color: 0x8AA6C8
             outline_width: 0
             radius: 12
-            shadow_width: 0
             on_click:
               - mqtt.publish:
                   topic: esphome/ha-smart-remote/state/set
@@ -590,6 +591,13 @@ lvgl:
                       "\"data\":{\"hvac_mode\":\"heat\"}}",
                       id(hsr_target_entity).c_str());
                     return std::string(b);
+              - lambda: |-
+                  // 乐观更新本台空调模式码（制热=2），数据帧 am1..am4 ≤5s 后校正
+                  const char* ent = id(hsr_target_entity).c_str();
+                  if (strcmp(ent, "climate.ac_01") == 0)      id(ac_md1) = 2;
+                  else if (strcmp(ent, "climate.ac_02") == 0) id(ac_md2) = 2;
+                  else if (strcmp(ent, "climate.ac_03") == 0) id(ac_md3) = 2;
+                  else if (strcmp(ent, "climate.ac_04") == 0) id(ac_md4) = 2;
             widgets:
               - label:
                   align: center
@@ -614,10 +622,9 @@ lvgl:
             height: 52
             bg_color: 0x16344A
             border_width: 1
-            border_color: 0x2F6F8C
+            border_color: 0x8AA6C8
             outline_width: 0
             radius: 12
-            shadow_width: 0
             on_click:
               - mqtt.publish:
                   topic: esphome/ha-smart-remote/state/set
@@ -631,7 +638,15 @@ lvgl:
                       "\"data\":{\"fan_mode\":\"%s\"}}",
                       id(hsr_target_entity).c_str(), FMS[nxt]);
                     return std::string(b);
-              - lambda: id(hsr_ac_fan) = (id(hsr_ac_fan) + 1) % 4;
+              - lambda: |-
+                  id(hsr_ac_fan) = (id(hsr_ac_fan) + 1) % 4;
+                  // 记录下发时间戳（外部改风速回灌的 8s 宽限起点）+ 乐观写回本台空调风速档
+                  id(hsr_ac_fan_cmd_ms) = millis();
+                  const char* ent = id(hsr_target_entity).c_str();
+                  if (strcmp(ent, "climate.ac_01") == 0)      id(ac_fan1) = id(hsr_ac_fan);
+                  else if (strcmp(ent, "climate.ac_02") == 0) id(ac_fan2) = id(hsr_ac_fan);
+                  else if (strcmp(ent, "climate.ac_03") == 0) id(ac_fan3) = id(hsr_ac_fan);
+                  else if (strcmp(ent, "climate.ac_04") == 0) id(ac_fan4) = id(hsr_ac_fan);
               - script.execute: hsr_ac_fan_refresh
             widgets:
               - label:
@@ -658,10 +673,9 @@ lvgl:
             height: 52
             bg_color: 0x16344A
             border_width: 1
-            border_color: 0x2F6F8C
+            border_color: 0x8AA6C8
             outline_width: 0
             radius: 12
-            shadow_width: 0
             on_click:
               - mqtt.publish:
                   topic: esphome/ha-smart-remote/state/set
@@ -672,6 +686,13 @@ lvgl:
                       "{\"entity\":\"%s\",\"service\":\"climate/turn_off\",\"data\":{}}",
                       id(hsr_target_entity).c_str());
                     return std::string(b);
+              - lambda: |-
+                  // 乐观更新本台空调模式码（关机=0），数据帧 am1..am4 ≤5s 后校正
+                  const char* ent = id(hsr_target_entity).c_str();
+                  if (strcmp(ent, "climate.ac_01") == 0)      id(ac_md1) = 0;
+                  else if (strcmp(ent, "climate.ac_02") == 0) id(ac_md2) = 0;
+                  else if (strcmp(ent, "climate.ac_03") == 0) id(ac_md3) = 0;
+                  else if (strcmp(ent, "climate.ac_04") == 0) id(ac_md4) = 0;
             widgets:
               - label:
                   align: center

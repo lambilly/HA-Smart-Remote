@@ -1,10 +1,10 @@
 # ==========================================================
-# 二级页：音乐（HA 媒体播放器控制）
+# 三级页：音乐（HA 媒体播放器控制）— 绿色系 0x59D98B
 #   播控/音量直连 media_player.tv_speaker（不依赖 HA 脚本，桥接白名单已放行）
 #   播放键先发 turn_on 唤醒播放器再 media_play_pause（squeezebox 待机时直接播放无效）
 #   状态由下行数据帧 media_state / media_title / media_vol 回灌（音量不再固定 50%）
 #   第一行无二层容器；封面/曲名/状态/音量合并为一张大卡：左侧封面块，
-#   右上曲名+状态，右下音量行 + 粉色音量条（宽度随音量变化）
+#   右上曲名+状态，右下音量行 + 绿色音量条（宽度随音量变化）
 #   曲名/按钮统一全量中文字库，避免方框字
 # ==========================================================
 
@@ -46,6 +46,8 @@ lvgl:
       bg_color: 0x0A0F18
       scrollable: false
       scrollbar_mode: "OFF"
+      on_load:
+        - lambda: 'id(hsr_current_page) = 4;'   # 音乐页：设专属页码，与二级菜单(6)/音响(7)互斥，避免邻页 interval 误刷
       widgets:
         # ---------------- 第一行：无容器 ----------------
         - button:
@@ -59,21 +61,21 @@ lvgl:
             outline_width: 0
             radius: 8
             on_press:
-              - lvgl.page.show: home_page
+              - lvgl.page.show: music_menu_page
             widgets:
               - label:
                   align: center
                   text: "\U000F0141"
                   text_font: mdi_icons_36
-                  text_color: 0xFF7EB3
+                  text_color: 0x59D98B
         - label:
             id: music_title
             align: top_left
             x: 68
             y: 14
-            text: "音乐"
+            text: "客厅音乐"
             text_font: hsr_font_medium
-            text_color: 0xFF7EB3
+            text_color: 0x59D98B
         - label:
             id: music_datetime
             align: top_mid
@@ -91,13 +93,13 @@ lvgl:
             text_color: 0xFFFFFF
 
         # ---------------- 封面 / 曲名 / 状态 / 音量（合并单卡 460×158） ----------------
-        # 左：封面块（暗粉紫底 + 音符 + MUSIC 小字）；右上：曲名 + 状态
-        # 右下：音量行（喇叭/−/+）+ 粉色音量条（宽度 = 298 × 音量%，脚本里同步）
+        # 左：封面块（深绿底 + 音符 + MUSIC 小字）；右上：曲名 + 状态
+        # 右下：音量行（喇叭/−/+）+ 绿色音量条（宽度 = 298 × 音量%，脚本里同步）
         - obj:
             x: 10
             y: 52
             width: 460
-            height: 158
+            height: 169
             bg_color: 0x16345C
             border_width: 1
             border_color: 0x2A5A8C
@@ -113,10 +115,10 @@ lvgl:
                   y: 16
                   width: 110
                   height: 126
-                  bg_color: 0x33203A
+                  bg_color: 0x1A3328
                   pad_all: 0
                   border_width: 1
-                  border_color: 0x5A3A66
+                  border_color: 0x2E6B4A
                   outline_width: 0
                   radius: 12
                   scrollable: false
@@ -126,13 +128,13 @@ lvgl:
                         y: -14
                         text: "\U000F075A"
                         text_font: mdi_icons_44
-                        text_color: 0xFF7EB3
+                        text_color: 0x59D98B
                     - label:
                         align: center
                         y: 30
                         text: "MUSIC"
                         text_font: hsr_font_small
-                        text_color: 0xB39DFF
+                        text_color: 0x8FE8B8
               # 曲名 / 播放状态
               - label:
                   align: top_left
@@ -153,15 +155,15 @@ lvgl:
                   long_mode: CLIP
                   text: "已暂停"
                   text_font: hsr_font_notify
-                  text_color: 0xFF7EB3
+                  text_color: 0x59D98B
               # 音量行：喇叭 + 音量 + −  数值  +
               - label:
                   align: top_left
                   x: 146
-                  y: 78
+                  y: 82
                   text: "\U000F057E"
                   text_font: mdi_icons_20
-                  text_color: 0xFF7EB3
+                  text_color: 0x59D98B
               - label:
                   align: top_left
                   x: 174
@@ -188,13 +190,14 @@ lvgl:
                         align: center
                         text: "\U000F0374"
                         text_font: mdi_icons_20
-                        text_color: 0xFF7EB3
+                        text_color: 0x59D98B
               - label:
                   align: top_left
                   id: music_volume_label
                   x: 274
-                  y: 80
+                  y: 77
                   width: 64
+                  text_align: center
                   long_mode: CLIP
                   text: "50%"
                   text_font: ui_font_notify_large
@@ -218,8 +221,8 @@ lvgl:
                         align: center
                         text: "\U000F0415"
                         text_font: mdi_icons_20
-                        text_color: 0xFF7EB3
-              # 音量条：底槽 + 橙色填充（初始 50% = 149px，随脚本同步；pad_all 0 后不会溢出）
+                        text_color: 0x59D98B
+              # 音量条：底槽 + 绿色填充（初始 50% = 149px，随脚本同步；pad_all 0 后不会溢出）
               - obj:
                   align: top_left
                   x: 146
@@ -239,7 +242,7 @@ lvgl:
                   width: 146
                   height: 10
                   radius: 5
-                  bg_color: 0xFFA726
+                  bg_color: 0x59D98B
                   border_width: 0
                   outline_width: 0
                   scrollable: false
@@ -248,7 +251,7 @@ lvgl:
         - button:
             x: 10
             y: 232
-            width: 148
+            width: 146
             height: 68
             bg_color: 0x1B3A5E
             border_width: 1
@@ -267,11 +270,11 @@ lvgl:
                   y: 0
                   text: "\U000F04AE"
                   text_font: mdi_icons_36
-                  text_color: 0xB39DFF
+                  text_color: 0x59D98B
         - button:
-            x: 166
+            x: 167
             y: 232
-            width: 148
+            width: 146
             height: 68
             bg_color: 0x1B3A5E
             border_width: 1
@@ -297,9 +300,9 @@ lvgl:
                   text_font: mdi_icons_36
                   text_color: 0x59D98B
         - button:
-            x: 322
+            x: 324
             y: 232
-            width: 148
+            width: 146
             height: 68
             bg_color: 0x1B3A5E
             border_width: 1
@@ -318,7 +321,7 @@ lvgl:
                   y: 0
                   text: "\U000F04AD"
                   text_font: mdi_icons_36
-                  text_color: 0x4FC3F7
+                  text_color: 0x59D98B
 
 # ---------------- 状态刷新（下行数据帧回灌）----------------
 interval:

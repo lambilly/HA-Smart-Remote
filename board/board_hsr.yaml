@@ -95,17 +95,32 @@ touchscreen:
     on_touch:
       - lambda: |-
           id(hsr_touch_active) = true;
-          // 每次触摸（含亮屏时的按键点击）都刷新无操作计时基准。
-          // 否则在概览页点「返回」回到首页后，idle 巡检仍在用旧时间戳，
-          // 会立刻判定超时并把画面又切回概览（表现为按返回弹回）。
+          // 每次触摸（含亮屏时的按键点击）都刷新无操作计时基准，
+          // 自动熄屏（ui_common 巡检）依赖这个时间戳判定超时。
+          // 原无操作回家居页功能已移除（2026-12-05），时间戳仅供熄屏计时使用。
           id(hsr_last_touch_ms) = millis();
       - if:
           condition:
             lambda: return id(hsr_screen_off);
           then:
+            # 触摸唤醒：先标记抑制，wake_screen 内不 resume LVGL，
+            # 等抬手（on_release）后再恢复，避免点亮这一按被当成点击。
+            - globals.set:
+                id: hsr_wake_suppress
+                value: 'true'
             - script.execute: wake_screen
     on_release:
       - lambda: id(hsr_touch_active) = false;
+      # 抬起后恢复 LVGL 输入：唤醒那一按的完整 press→release 都被吞掉，
+      # 不会触发任何点击（返回键/home 键因此不会被误触）
+      - if:
+          condition:
+            lambda: return id(hsr_wake_suppress);
+          then:
+            - globals.set:
+                id: hsr_wake_suppress
+                value: 'false'
+            - lvgl.resume:
 
 # ==========================================================
 # 声音输出：MAX98357A（I2S 数字功放）
@@ -278,7 +293,7 @@ lvgl:
           id: hsr_offline_icon
           align: TOP_RIGHT
           x: -9
-          y: 6
+          y: 4
           text: "\U000F1BF6"
           text_font: mdi_icons_12
           text_color: 0xFF5252
@@ -287,7 +302,7 @@ lvgl:
           id: hsr_offline_text
           align: TOP_RIGHT
           x: -26
-          y: 4
+          y: 2
           text: "离线"
           text_font: hsr_font_small
           text_color: 0xFF5252

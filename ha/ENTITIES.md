@@ -85,7 +85,7 @@
 |---|---|
 | `switch.motion` | 全屋感应总开关（场景页「感应」高亮：on=点亮） |
 | `switch.tv_power` | 电视开关 |
-| `switch.curtain_auto` | 窗帘自动模式 |
+| `button.quick_home` | 一键回家模式 |
 | `switch.voice_auto` | 语音播报总开关 |
 | `switch.weakbox_fan_1` / `switch.weakbox_fan_2` | 弱电箱风扇两路 |
 

@@ -1,0 +1,169 @@
+# ==========================================================
+# 二级页：音乐选择（音乐 / 音响）
+#   首页音乐宫格进入本页；两个竖形键版式与概览/场景二级页一致。
+#   音乐键 → music_page（绿色，media_player.tv_speaker）
+#   音响键 → audio_page（粉色，media_player.hifi_usb_audio）
+#   两套播放器颜色不同：音乐 0x59D98B / 音响 0xFF7EB3
+# ==========================================================
+lvgl:
+  pages:
+    - id: music_menu_page
+      width: 480
+      height: 320
+      bg_color: 0x0A0F18
+      scrollable: false
+      scrollbar_mode: "OFF"
+      on_load:
+        - lambda: 'id(hsr_current_page) = 6;'   # 音乐菜单页：静态页，单独页码避免重 interval 误刷
+      widgets:
+        # ---------------- 顶栏：返回箭头 / 时间 / 天气 ----------------
+        - button:
+            align: top_left
+            x: 8
+            y: 4
+            width: 52
+            height: 36
+            bg_color: 0x1B3A5E
+            border_width: 0
+            outline_width: 0
+            radius: 8
+            on_press:
+              - lvgl.page.show: home_page
+            widgets:
+              - label:
+                  align: center
+                  text: "\U000F0141"
+                  text_font: mdi_icons_36
+                  text_color: 0xFF7EB3
+        - label:
+            align: top_left
+            x: 68
+            y: 12
+            text: "音乐"
+            text_font: hsr_font_medium
+            text_color: 0xFF7EB3
+        - label:
+            id: music_menu_datetime
+            align: top_mid
+            y: 14
+            text: "--:--"
+            text_font: hsr_font_medium
+            text_color: 0xFFFFFF
+        - label:
+            id: music_menu_weather
+            align: top_right
+            x: -12
+            y: 14
+            text: "--"
+            text_font: ui_font_notify_sm
+            text_color: 0xFFFFFF
+
+        # ============ 客厅音乐（绿）· 竖形键 1（各占半屏）============
+        - button:
+            x: 10
+            y: 52
+            width: 225
+            height: 248
+            bg_color: 0x16345C
+            border_width: 1
+            border_color: 0x2A5A8C
+            outline_width: 0
+            radius: 12
+            on_press:
+              - lvgl.page.show: music_page
+            widgets:
+              - obj:
+                  align: top_mid
+                  y: 14
+                  width: 181
+                  height: 4
+                  radius: 2
+                  bg_color: 0x59D98B
+                  border_width: 0
+                  outline_width: 0
+              - label:
+                  align: center
+                  y: -38
+                  text: "\U000F075A"
+                  text_font: mdi_icons_72
+                  text_color: 0x59D98B
+              - label:
+                  align: center
+                  y: 24
+                  width: 210
+                  long_mode: CLIP
+                  text_align: center
+                  text: "客厅音乐"
+                  text_font: hsr_font_large
+                  text_color: 0xFFFFFF
+
+        # ============ 书房音响（粉）· 竖形键 2（各占半屏）============
+        - button:
+            x: 246
+            y: 52
+            width: 224
+            height: 248
+            bg_color: 0x16345C
+            border_width: 1
+            border_color: 0x2A5A8C
+            outline_width: 0
+            radius: 12
+            on_press:
+              - lvgl.page.show: audio_page
+            widgets:
+              - obj:
+                  align: top_mid
+                  y: 14
+                  width: 181
+                  height: 4
+                  radius: 2
+                  bg_color: 0xFF7EB3
+                  border_width: 0
+                  outline_width: 0
+              - label:
+                  align: center
+                  y: -38
+                  text: "\U000F04C3"
+                  text_font: mdi_icons_72
+                  text_color: 0xFF7EB3
+              - label:
+                  align: center
+                  y: 24
+                  width: 210
+                  long_mode: CLIP
+                  text_align: center
+                  text: "书房音响"
+                  text_font: hsr_font_large
+                  text_color: 0xFFFFFF
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          if (!id(lvgl_ready)) return;
+          if (id(hsr_screen_off)) return;
+          if (id(hsr_current_page) != 6) return;
+          // 顶栏时间（分变化才重写）
+          {
+            auto now = id(system_time).now();
+            if (now.is_valid()) {
+              static int last_min = -1;
+              if (now.minute != last_min) {
+                last_min = now.minute;
+                char b[16];
+                snprintf(b, sizeof(b), "%02d:%02d", now.hour, now.minute);
+                lv_label_set_text(id(music_menu_datetime), b);
+              }
+            }
+          }
+          // 顶栏天气
+          {
+            static std::string last_wx;
+            std::string wx = id(hsr_weather_cn);
+            char wb[32];
+            if (wx.empty()) snprintf(wb, sizeof(wb), "--");
+            else if (std::isfinite(id(env_weather_temp)))
+              snprintf(wb, sizeof(wb), "%s %.0f℃", wx.c_str(), id(env_weather_temp));
+            else snprintf(wb, sizeof(wb), "%s", wx.c_str());
+            if (std::string(wb) != last_wx) { last_wx = wb; lv_label_set_text(id(music_menu_weather), wb); }
+          }

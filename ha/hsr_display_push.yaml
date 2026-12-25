@@ -57,13 +57,11 @@ automation:
         # ---- 概览页行4~5：在线设备 A / B ----
         dev_a_online:   binary_sensor.phone_01_online
         dev_b_online:   binary_sensor.phone_02_online
-        dev_a_name:     "Phone-A"
-        dev_b_name:     "Phone-B"
+        dev_a_name:     "Nova13"
+        dev_b_name:     "Nova12"
         # ---- 二级页占位 ----
         scene:          sensor.home_mode
-        # 场景页新增两键（与中控右侧边栏同源）：电视开关 / 窗帘自动（开=1）
         sc_tv:          switch.tv_power
-        sc_cau:         switch.curtain_auto
         # 全屋感应总开关（场景页"感应"高亮：on=点亮）
         motion:         switch.motion
         light_state:    sensor.light_on_count
@@ -71,6 +69,9 @@ automation:
         climate_temp:   sensor.indoor_temperature
         climate_mode:   sensor.home_mode
         media_player:   media_player.tv_speaker
+        # 书房音响（三级 audio_page）：状态/曲名/音量/排插电源
+        media2_player:  media_player.hifi_usb_audio
+        audio_power:    switch.cmpower_w1_slave_switch
         # ---- 二三级图标状态（灯/帘/空调逐台）----
         dev_l1:    light.livingroom_main
         dev_l2:    light.dining_main
@@ -98,10 +99,10 @@ automation:
         beep_a2:   switch.ac_02_prompt_tone            # 主卧
         beep_a3:   switch.ac_03_prompt_tone            # 次卧
         beep_a4:   switch.ac_04_prompt_tone            # 书房
-        disp_a1:   switch.ac_01_screen_display
-        disp_a2:   switch.ac_02_screen_display
-        disp_a3:   switch.ac_03_screen_display
-        disp_a4:   switch.ac_04_screen_display
+        disp_a1:   switch.208907215082288_screen_display_alternate
+        disp_a2:   switch.208907213270301_screen_display_alternate
+        disp_a3:   switch.210006724901473_screen_display_alternate
+        disp_a4:   switch.210006724901502_screen_display_alternate
         # ---- 灯光三级页 24 盏单灯状态 lg0..lg23（顺序与固件 hsr_light_fill_room 表一致）----
         # 客厅 0-6 / 餐厅 7-10 / 主卧 11-15 / 次卧 16-18 / 书房 19-21 / 阳台 22-23
         lg0:  light.lg00
@@ -180,8 +181,6 @@ automation:
                             else (1 if is_state(S.proxy_online | default(''), 'on') else 0) -%}
             {%- set sc_tv  = none if states(S.sc_tv | default('')) in ['unknown', 'unavailable']
                             else (1 if is_state(S.sc_tv | default(''), 'on') else 0) -%}
-            {%- set sc_cau = none if states(S.sc_cau | default('')) in ['unknown', 'unavailable']
-                            else (1 if is_state(S.sc_cau | default(''), 'on') else 0) -%}
             {%- set motion_on = none if states(S.motion | default('')) in ['unknown','unavailable',''] else (1 if is_state(S.motion | default(''), 'on') else 0) -%}
             {%- set dev_a = none if states(S.dev_a_online | default('')) in ['unknown', 'unavailable']
                             else (1 if is_state(S.dev_a_online | default(''), 'on') else 0) -%}
@@ -193,6 +192,13 @@ automation:
             {%- set media_state_cn = {'playing':'播放中','paused':'已暂停','on':'待机','off':'关机','idle':'空闲'} -%}
             {%- set media_state_txt = media_state_cn.get(media_st, media_st) | default('', true) -%}
             {%- set media_title_txt = state_attr(S.media_player | default(''), 'media_title') | default('', true) -%}
+            {#- 书房音响页（media2_*）：独立槽位，不与客厅音乐 media_* 混用 -#}
+            {%- set media2_st = states(S.media2_player | default('')) | default('', true) -%}
+            {%- set media2_vl = state_attr(S.media2_player | default(''), 'volume_level') | float(none) -%}
+            {%- set media2_vol = none if media2_vl is none else ((media2_vl * 100) | round | int) -%}
+            {%- set media2_state_txt = media_state_cn.get(media2_st, media2_st) | default('', true) -%}
+            {%- set media2_title_txt = state_attr(S.media2_player | default(''), 'media_title') | default('', true) -%}
+            {%- set audio_power_st = none if states(S.audio_power | default('')) in ['unknown','unavailable',''] else (1 if is_state(S.audio_power | default(''), 'on') else 0) -%}
             {%- set wraw = states(S.weather | default('')) | default('', true) -%}
             {%- set weather_temp = state_attr(S.weather_temp | default(''), 'temperature') | float(none) -%}
             {%- set wmap = {'sunny': '晴', 'clear': '晴', 'clear-night': '晴', 'cloudy': '多云', 'partlycloudy': '多云', 'mostlycloudy': '多云', 'rainy': '小雨', 'showery': '阵雨', 'snowy': '雪', 'sleet': '雨夹雪', 'fog': '雾', 'haze': '霾', 'windy': '风', 'storm': '雷阵雨'} -%}
@@ -230,6 +236,17 @@ automation:
             {%- set at2 = states(S.temp_a2 | default('')) | float(none) -%}
             {%- set at3 = states(S.temp_a3 | default('')) | float(none) -%}
             {%- set at4 = states(S.temp_a4 | default('')) | float(none) -%}
+            {#- 各台空调设定温度：climate temperature 属性；外部（APP/遥控器/语音）改温后经此回灌屏幕 -#}
+            {%- set tt1 = state_attr(S.dev_a1 | default(''), 'temperature') | float(none) -%}
+            {%- set tt2 = state_attr(S.dev_a2 | default(''), 'temperature') | float(none) -%}
+            {%- set tt3 = state_attr(S.dev_a3 | default(''), 'temperature') | float(none) -%}
+            {%- set tt4 = state_attr(S.dev_a4 | default(''), 'temperature') | float(none) -%}
+            {#- 各台空调风速档：climate fan_mode 属性 → 0=静音 1=低 2=中 3=高；auto/未知=null 不下发 -#}
+            {%- set fmap = {'silent': 0, 'low': 1, 'medium': 2, 'high': 3} -%}
+            {%- set af1 = fmap.get(state_attr(S.dev_a1 | default(''), 'fan_mode') | default('', true) | lower, none) -%}
+            {%- set af2 = fmap.get(state_attr(S.dev_a2 | default(''), 'fan_mode') | default('', true) | lower, none) -%}
+            {%- set af3 = fmap.get(state_attr(S.dev_a3 | default(''), 'fan_mode') | default('', true) | lower, none) -%}
+            {%- set af4 = fmap.get(state_attr(S.dev_a4 | default(''), 'fan_mode') | default('', true) | lower, none) -%}
             {#- 四台空调提示音 / 屏显开关：1=on 0=off；unknown/unavailable 为 none（屏上按未知处理） -#}
             {%- set ab1 = none if states(S.beep_a1 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.beep_a1 | default(''), 'on') else 0) -%}
             {%- set ab2 = none if states(S.beep_a2 | default('')) in ['unknown','unavailable'] else (1 if is_state(S.beep_a2 | default(''), 'on') else 0) -%}
@@ -293,7 +310,6 @@ automation:
                 "ov_phone":         states(S.phone | default('')) | float(none),
                 "ov_voice":         voice,
                 "sc_tv":            sc_tv,
-                "sc_cau":           sc_cau,
                 "ov_car_a":         states(S.car_byd | default('')) | float(none),
                 "ov_car_b":         states(S.car_xuanyi | default('')) | float(none),
                 "ov_light_on":      states(S.light_on | default('')) | float(none),
@@ -318,6 +334,10 @@ automation:
                 "media_state":      media_state_txt,
                 "media_title":      media_title_txt,
                 "media_vol":        media_vol,
+                "media2_state":     media2_state_txt,
+                "media2_title":     media2_title_txt,
+                "media2_vol":       media2_vol,
+                "media2_power":     audio_power_st,
                 "dev_l1": dev_l1,
                 "dev_l2": dev_l2,
                 "dev_l3": dev_l3,
@@ -342,6 +362,14 @@ automation:
                 "at2": at2,
                 "at3": at3,
                 "at4": at4,
+                "tt1": tt1,
+                "tt2": tt2,
+                "tt3": tt3,
+                "tt4": tt4,
+                "af1": af1,
+                "af2": af2,
+                "af3": af3,
+                "af4": af4,
                 "ab1": ab1,
                 "ab2": ab2,
                 "ab3": ab3,

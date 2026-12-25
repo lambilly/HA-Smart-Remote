@@ -1,6 +1,6 @@
 # ==========================================================
 # HA Smart Remote — 远程控制包（屏自身 5 项设置）
-#   下发 esphome/ha-smart-remote/cmd/<key>   retain + QoS1
+#   下发 esphome/ha-smart-remote/cmd/<key>   QoS1（light/bright 不 retain，其余 retain）
 #   回读 esphome/ha-smart-remote/state/status retain + QoS1
 #   屏幕带出门后 Native API 断开，这 5 项仍可通过 MQTT 控制
 #   注意：MQTT 手动配置不支持 object_id，entity_id 由设备名 + 实体名生成，
@@ -17,7 +17,10 @@ mqtt:
       state_value_template: "{{ 'ON' if value_json.light else 'OFF' }}"
       payload_on: "ON"
       payload_off: "OFF"
-      retain: true
+      # 电源命令不 retain：retain 会把熄屏(OFF)锁死——熄屏后回灌 light:false，
+      # HA 把 OFF 存进 cmd/light，设备每次开机重连收到 retained OFF 又被熄屏，
+      # 导致冷插/软重启都黑屏。开机亮屏以屏内 on_boot 点亮为准。
+      retain: false
       qos: 1
       device:
         identifiers: [hsr_remote]
@@ -35,7 +38,8 @@ mqtt:
       step: 5
       mode: slider
       unit_of_measurement: "%"
-      retain: true
+      # 亮度命令不 retain：retain 会在屏幕每次开机时重放最后一次滑条值
+      # （曾把开机亮度重放成 10%）；开机亮度以屏内 saved_brightness（默认 80%）为准
       qos: 1
       device:
         identifiers: [hsr_remote]

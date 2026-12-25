@@ -114,7 +114,7 @@ lvgl:
             x: 10
             y: 52
             width: 146
-            height: 126
+            height: 123
             bg_color: 0x16345C
             border_width: 1
             border_color: 0x2A5A8C
@@ -154,7 +154,7 @@ lvgl:
             x: 10
             y: 186
             width: 146
-            height: 126
+            height: 123
             bg_color: 0x16345C
             border_width: 1
             border_color: 0x2A5A8C
@@ -194,7 +194,7 @@ lvgl:
             x: 167
             y: 186
             width: 146
-            height: 126
+            height: 123
             bg_color: 0x16345C
             border_width: 1
             border_color: 0x2A5A8C
@@ -234,7 +234,7 @@ lvgl:
             x: 167
             y: 52
             width: 146
-            height: 126
+            height: 123
             bg_color: 0x16345C
             border_width: 1
             border_color: 0x2A5A8C
@@ -274,7 +274,7 @@ lvgl:
             x: 324
             y: 52
             width: 146
-            height: 126
+            height: 123
             bg_color: 0x16345C
             border_width: 1
             border_color: 0x2A5A8C
@@ -314,7 +314,7 @@ lvgl:
             x: 324
             y: 186
             width: 146
-            height: 126
+            height: 123
             bg_color: 0x16345C
             border_width: 1
             border_color: 0x2A5A8C
@@ -442,7 +442,7 @@ lvgl:
         - button:
             x: 10
             y: 232
-            width: 148
+            width: 146
             height: 68
             bg_color: 0x2A2247
             border_width: 1
@@ -478,9 +478,9 @@ lvgl:
                   text_font: hsr_font_large
                   text_color: 0xFFFFFF
         - button:
-            x: 166
+            x: 167
             y: 232
-            width: 148
+            width: 146
             height: 68
             bg_color: 0x2A2247
             border_width: 1
@@ -516,9 +516,9 @@ lvgl:
                   text_font: hsr_font_large
                   text_color: 0xFFFFFF
         - button:
-            x: 322
+            x: 324
             y: 232
-            width: 148
+            width: 146
             height: 68
             bg_color: 0x2A2247
             border_width: 1

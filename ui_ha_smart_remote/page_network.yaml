@@ -1,14 +1,9 @@
 # ==========================================================
-# 页面 2：网络
-#   行高与 page_dashboard.yaml 完全对齐：
-#     行1 y5   h50  （与家居页行1 一致）
-#     行2 y58  h49  （与家居页行2 一致，由 4 格改为 5 格均分）
-#     行3 y155 h153 （下边距与家居页统一12px，多出5px拉大行距：6→9、8→10）
-#     行4 y266 h49  （与家居页末行一致）
-#   行1：外网 IP / 已连接时长（WAN）
-#   行2：服务器 / 网关 / AP / 设备 / ASR  五列均分
-#   行3：网络运行 | NAS运行 | 风扇运行   三列均分（标题 + 下划线 + 四行）
-#   行4：TAB 导航（家居 | 网络 | 系统）
+# 页面 2：网络（版式与 HPH page_network.yaml 对齐）
+#   行1 y49 h50 ：外网 IP / 已连接时长（WAN）
+#   行2 y109 h41：主机 / 网关 / 无线 / 路由 / 语音 五格在线数
+#   行3 y160 h153：网络运行 | NAS运行 | 风扇运行 三列（标题+横线+四行）
+#   顶部返回箭头回概览菜单，标题 y12（与 HPH 一致）
 #
 # 依赖 hsr_common.yaml 里的字体与全局变量
 # ==========================================================
@@ -30,9 +25,9 @@ lvgl:
       widgets:
         # ============ 行1：外网 IP / 已连接时长 (y45 h50) ============
         - obj:
-            x: 5
-            y: 45
-            width: 470
+            x: 10
+            y: 49
+            width: 460
             height: 50
             bg_color: 0x16345C
             border_width: 1
@@ -45,7 +40,7 @@ lvgl:
               # 版面已整体下移避让左上角返回键，行1恢复左侧原始位置
               - label:
                   align: left_mid
-                  x: 1
+                  x: -2
                   text: "\U000F0A5F"
                   text_font: mdi_icons_20
                   height: 18
@@ -53,14 +48,14 @@ lvgl:
               - label:
                   id: net_ip_label
                   align: left_mid
-                  x: 23
+                  x: 20
                   text: "外网IP: #757575 --#"
                   text_font: hsr_font_medium
                   text_color: 0xFFFFFF
                   recolor: true
               - label:
                   align: left_mid
-                  x: 277
+                  x: 271
                   text: "\U000F0FA8"
                   text_font: mdi_icons_20
                   height: 18
@@ -68,7 +63,7 @@ lvgl:
               - label:
                   id: net_uptime_label
                   align: left_mid
-                  x: 299
+                  x: 293
                   text: "已连接: #757575 --#"
                   text_font: hsr_font_medium
                   text_color: 0xFFFFFF
@@ -79,9 +74,9 @@ lvgl:
         # 实际取值：宽 [84,84,84,83,83]，x = 5 / 102 / 199 / 296 / 392（间距 13）
         # 每格内"图标 + 空格 + 文字"作为一个整体水平居中
         - obj:
-            x: 5
-            y: 104
-            width: 84
+            x: 10
+            y: 109
+            width: 86
             height: 41
             bg_color: 0x16345C
             border_width: 1
@@ -105,9 +100,9 @@ lvgl:
                   text_color: 0xFFFFFF
                   recolor: true
         - obj:
-            x: 102
-            y: 104
-            width: 84
+            x: 104
+            y: 109
+            width: 86
             height: 41
             bg_color: 0x16345C
             border_width: 1
@@ -131,9 +126,9 @@ lvgl:
                   text_color: 0xFFFFFF
                   recolor: true
         - obj:
-            x: 199
-            y: 104
-            width: 84
+            x: 198
+            y: 109
+            width: 86
             height: 41
             bg_color: 0x16345C
             border_width: 1
@@ -157,9 +152,9 @@ lvgl:
                   text_color: 0xFFFFFF
                   recolor: true
         - obj:
-            x: 296
-            y: 104
-            width: 83
+            x: 292
+            y: 109
+            width: 85
             height: 41
             bg_color: 0x16345C
             border_width: 1
@@ -184,9 +179,9 @@ lvgl:
                   recolor: true
         # 第5列：ASR 在线数（橙）
         - obj:
-            x: 392
-            y: 104
-            width: 83
+            x: 385
+            y: 109
+            width: 85
             height: 41
             bg_color: 0x16345C
             border_width: 1
@@ -218,9 +213,9 @@ lvgl:
         #       四行 align:left_mid y = -32 / -4 / 24 / 52
         # ---- 左列：网络运行（白色标题）----
         - obj:
-            x: 5
-            y: 155
-            width: 155
+            x: 10
+            y: 160
+            width: 150
             height: 153
             bg_color: 0x16345C
             border_width: 1
@@ -263,7 +258,7 @@ lvgl:
                   y: -32
                   text: "\U000F0552"
                   text_font: mdi_icons
-                  text_color: 0x59D98B
+                  text_color: 0xFFB74D
               - label:
                   id: net_run_upload_label
                   align: left_mid
@@ -280,7 +275,7 @@ lvgl:
                   y: -4
                   text: "\U000F01DA"
                   text_font: mdi_icons
-                  text_color: 0x5AA9FF
+                  text_color: 0xB39DFF
               - label:
                   id: net_run_download_label
                   align: left_mid
@@ -297,7 +292,7 @@ lvgl:
                   y: 24
                   text: "\U000F059F"
                   text_font: mdi_icons
-                  text_color: 0xB39DFF
+                  text_color: 0x59D98B
               - label:
                   id: net_run_proxy_label
                   align: left_mid
@@ -314,7 +309,7 @@ lvgl:
                   y: 52
                   text: "\U000F051F"
                   text_font: mdi_icons
-                  text_color: 0xFFB74D
+                  text_color: 0x5AA9FF
               - label:
                   id: net_run_latency_label
                   align: left_mid
@@ -327,9 +322,9 @@ lvgl:
 
         # ---- 中列：NAS运行（白色标题）----
         - obj:
-            x: 163
-            y: 155
-            width: 155
+            x: 166
+            y: 160
+            width: 149
             height: 153
             bg_color: 0x16345C
             border_width: 1
@@ -436,8 +431,8 @@ lvgl:
         # ---- 右列：风扇运行（白色标题）----
         - obj:
             x: 321
-            y: 155
-            width: 154
+            y: 160
+            width: 149
             height: 153
             bg_color: 0x16345C
             border_width: 1
@@ -629,7 +624,7 @@ lvgl:
         - label:
             align: top_left
             x: 68
-            y: 14
+            y: 12
             text: "网络运行"
             text_font: hsr_font_medium
             text_color: 0x59D98B
@@ -688,22 +683,22 @@ interval:
             }
           }
 
-          // ===== 行2：五列在线数（图标+文字整格同步着色）=====
-          //   >0 → 各格固定色（主机红/网关紫/无线橙/路由蓝/语音绿）
+          // ===== 行2：五列在线数（图标+数字着色 / 名称+冒号白）=====
+          //   >0 → 各格固定色（主机粉/网关紫/无线橙/路由蓝/语音绿）
           //   =0 → 红 FF5252（离线告警）
           //   --  → 灰 757575（无数据不算离线）
           auto set_cnt = [](lv_obj_t* lbl, lv_obj_t* icon, esphome::sensor::Sensor* s,
                             const char* name, uint32_t on_color) {
             char b[40];
             const bool has = std::isfinite(s->state);
-            if (!has) snprintf(b, sizeof(b), "%s: --", name);
-            else snprintf(b, sizeof(b), "%s: %d", name, (int) s->state);
-            HSR_SET_TEXT_NET(lbl, b);
             const uint32_t c = !has ? 0x757575 : (s->state > 0.0f ? on_color : 0xFF5252);
-            HSR_SET_COLOR_NET(lbl, lv_color_hex(c));
-            HSR_SET_COLOR_NET(icon, lv_color_hex(c));
+            if (!has) snprintf(b, sizeof(b), "%s: #%06X --#", name, (unsigned int) c);
+            else      snprintf(b, sizeof(b), "%s: #%06X %d#", name, (unsigned int) c, (int) s->state);
+            HSR_SET_TEXT_NET(lbl, b);
+            HSR_SET_COLOR_NET(lbl, lv_color_hex(0xFFFFFF)); // 名称+冒号白
+            HSR_SET_COLOR_NET(icon, lv_color_hex(c));       // 图标状态色
           };
-          set_cnt(id(net_server_label),  id(net_server_icon),  id(ha_server_count),  "主机", 0xFF5252);
+          set_cnt(id(net_server_label),  id(net_server_icon),  id(ha_server_count),  "主机", 0xFF7EB3);
           set_cnt(id(net_gateway_label), id(net_gateway_icon), id(ha_gateway_count), "网关", 0xB39DFF);
           set_cnt(id(net_ap_label),      id(net_ap_icon),      id(ha_ap_count),      "无线", 0xFFB74D);
           set_cnt(id(net_router_label), id(net_router_icon), id(ha_router_count), "路由", 0x5AA9FF);

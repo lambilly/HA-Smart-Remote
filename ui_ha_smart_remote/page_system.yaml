@@ -1,10 +1,9 @@
 # ==========================================================
-# 页面 3：系统
-#   行高与 page_dashboard.yaml 完全对齐：
-#     行1 y5   h50   标题栏（设备名 + 运行时长）
-#     行2 y58  h49   两个框：SSID | IP
-#     行3 y155 h153  三列：设备信息 | 系统负载 | 网络参数（下边距12px与家居一致，行距3→5、3→6）
-#     行4 y266 h49   TAB 导航（家居 | 网络 | 系统）
+# 页面 3：系统（版式与 HPH page_system.yaml 对齐）
+#   行1 y49 h50 ：系统状态 | 运行时长
+#   行2 y109 h49：SSID | IP
+#   行3 y168 h145：设备信息 | 系统负载 | 网络参数 三列（标题+横线+四行）
+#   顶部返回箭头回概览菜单，标题 y12（与 HPH 一致）
 # ==========================================================
 
 lvgl:
@@ -24,9 +23,9 @@ lvgl:
       widgets:
         # ============ 行1：标题栏 (y45 h50) ============
         - obj:
-            x: 5
-            y: 45
-            width: 470
+            x: 10
+            y: 49
+            width: 460
             height: 50
             bg_color: 0x16345C
             border_width: 1
@@ -39,14 +38,14 @@ lvgl:
               # 版面已整体下移避让左上角返回键，行1恢复左侧原始位置
               - label:
                   align: left_mid
-                  x: 1
+                  x: 4
                   text: "\U000F0EE0"
                   text_font: mdi_icons_20
                   height: 18
                   text_color: 0x4FD8FA
               - label:
                   align: left_mid
-                  x: 23
+                  x: 26
                   text: "系统状态"
                   text_font: hsr_font_medium
                   text_color: 0xFFFFFF
@@ -74,9 +73,9 @@ lvgl:
         # 470 - 3 = 467 → 宽 [233, 234]，x = 5 / 241
         # 左框：SSID（紫）    右框：IP（蓝）
         - obj:
-            x: 5
-            y: 100
-            width: 233
+            x: 10
+            y: 109
+            width: 227
             height: 49
             bg_color: 0x16345C
             border_width: 1
@@ -86,7 +85,7 @@ lvgl:
             widgets:
               - label:
                   align: left_mid
-                  x: 1
+                  x: 4
                   text: "\U000F05A9"
                   text_font: mdi_icons_20
                   height: 18
@@ -94,15 +93,15 @@ lvgl:
               - label:
                   id: sys_ssid_label
                   align: left_mid
-                  x: 24
+                  x: 26
                   text: "SSID: #757575 --#"
                   text_font: hsr_font_medium
                   text_color: 0xFFFFFF
                   recolor: true
         - obj:
-            x: 241
-            y: 100
-            width: 234
+            x: 243
+            y: 109
+            width: 227
             height: 49
             bg_color: 0x16345C
             border_width: 1
@@ -112,7 +111,7 @@ lvgl:
             widgets:
               - label:
                   align: left_mid
-                  x: 0
+                  x: 4
                   text: "\U000F0A5F"
                   text_font: mdi_icons_20
                   height: 18
@@ -120,7 +119,7 @@ lvgl:
               - label:
                   id: sys_ip_label
                   align: left_mid
-                  x: 22
+                  x: 26
                   text: "IP: #757575 --#"
                   text_font: hsr_font_medium
                   text_color: 0xFFFFFF
@@ -131,10 +130,10 @@ lvgl:
         # x = 5 / 163 / 321；标题 y=-60，横线 y=20（紧贴标题下沿），四行 y=-32/-4/24/52
         # ---- 左列：设备信息（绿色标题）----
         - obj:
-            x: 5
-            y: 155
-            width: 155
-            height: 153
+            x: 10
+            y: 168
+            width: 150
+            height: 145
             bg_color: 0x16345C
             border_width: 1
             outline_width: 0
@@ -143,7 +142,7 @@ lvgl:
             widgets:
               - label:
                   align: left_mid
-                  x: 6
+                  x: 5
                   y: -59
                   height: 18
                   text: "\U000F02FD"
@@ -151,7 +150,7 @@ lvgl:
                   text_color: 0x4FD8FA
               - label:
                   align: left_mid
-                  x: 25
+                  x: 24
                   y: -60
                   text: "设备信息"
                   text_font: hsr_font_small
@@ -171,14 +170,14 @@ lvgl:
               # 第1行：名称（智能遥控）
               - label:
                   align: left_mid
-                  x: 6
+                  x: 5
                   y: -32
                   text: "\U000F048B"
                   text_font: mdi_icons
                   text_color: 0xFFB74D
               - label:
                   align: left_mid
-                  x: 25
+                  x: 24
                   y: -32
                   text: "名称: 智能遥控"
                   text_font: hsr_font_small
@@ -186,14 +185,14 @@ lvgl:
               # 第2行：芯片
               - label:
                   align: left_mid
-                  x: 6
+                  x: 5
                   y: -4
                   text: "\U000F0EE0"
                   text_font: mdi_icons
                   text_color: 0xB39DFF
               - label:
                   align: left_mid
-                  x: 25
+                  x: 24
                   y: -4
                   text: "芯片: ESP32-S3"
                   text_font: hsr_font_small
@@ -201,14 +200,14 @@ lvgl:
               # 第3行：屏幕
               - label:
                   align: left_mid
-                  x: 6
+                  x: 5
                   y: 24
                   text: "\U000F0379"
                   text_font: mdi_icons
                   text_color: 0x59D98B
               - label:
                   align: left_mid
-                  x: 25
+                  x: 24
                   y: 24
                   text: "屏幕: 480x320"
                   text_font: hsr_font_small
@@ -216,14 +215,14 @@ lvgl:
               # 第4行：固件
               - label:
                   align: left_mid
-                  x: 6
+                  x: 5
                   y: 52
                   text: "\U000F059F"
                   text_font: mdi_icons
                   text_color: 0x5AA9FF
               - label:
                   align: left_mid
-                  x: 25
+                  x: 24
                   y: 52
                   text: "固件: ESPHome"
                   text_font: hsr_font_small
@@ -231,10 +230,10 @@ lvgl:
 
         # ---- 中列：系统负载（白色标题）----
         - obj:
-            x: 163
-            y: 155
-            width: 155
-            height: 153
+            x: 166
+            y: 168
+            width: 149
+            height: 145
             bg_color: 0x16345C
             border_width: 1
             outline_width: 0
@@ -243,7 +242,7 @@ lvgl:
             widgets:
               - label:
                   align: left_mid
-                  x: 6
+                  x: 5
                   y: -59
                   height: 18
                   text: "\U000F029A"
@@ -251,7 +250,7 @@ lvgl:
                   text_color: 0x4FD8FA
               - label:
                   align: left_mid
-                  x: 25
+                  x: 24
                   y: -60
                   text: "系统负载"
                   text_font: hsr_font_small
@@ -271,7 +270,7 @@ lvgl:
               # 第1行：可用内存
               - label:
                   align: left_mid
-                  x: 6
+                  x: 5
                   y: -32
                   text: "\U000F0EE0"
                   text_font: mdi_icons
@@ -279,7 +278,7 @@ lvgl:
               - label:
                   id: sys_heap_label
                   align: left_mid
-                  x: 25
+                  x: 24
                   y: -32
                   text: "内存: #757575 --#"
                   text_font: hsr_font_small
@@ -288,7 +287,7 @@ lvgl:
               # 第2行：PSRAM
               - label:
                   align: left_mid
-                  x: 6
+                  x: 5
                   y: -4
                   text: "\U000F035B"
                   text_font: mdi_icons
@@ -296,7 +295,7 @@ lvgl:
               - label:
                   id: sys_psram_label
                   align: left_mid
-                  x: 25
+                  x: 24
                   y: -4
                   text: "外存: #757575 --#"
                   text_font: hsr_font_small
@@ -305,7 +304,7 @@ lvgl:
               # 第3行：主循环耗时
               - label:
                   align: left_mid
-                  x: 6
+                  x: 5
                   y: 24
                   text: "\U000F051F"
                   text_font: mdi_icons
@@ -313,7 +312,7 @@ lvgl:
               - label:
                   id: sys_loop_label
                   align: left_mid
-                  x: 25
+                  x: 24
                   y: 24
                   text: "循环: #757575 --#"
                   text_font: hsr_font_small
@@ -322,7 +321,7 @@ lvgl:
               # 第4行：屏幕亮度（light.ha_smart_remote_screen_light 的 brightness 属性）
               - label:
                   align: left_mid
-                  x: 6
+                  x: 5
                   y: 52
                   text: "\U000F00E0"
                   text_font: mdi_icons
@@ -330,7 +329,7 @@ lvgl:
               - label:
                   id: sys_brightness_label
                   align: left_mid
-                  x: 25
+                  x: 24
                   y: 52
                   text: "亮度: #757575 --#"
                   text_font: hsr_font_small
@@ -340,9 +339,9 @@ lvgl:
         # ---- 右列：网络参数（白色标题）----
         - obj:
             x: 321
-            y: 155
-            width: 154
-            height: 153
+            y: 168
+            width: 149
+            height: 145
             bg_color: 0x16345C
             border_width: 1
             outline_width: 0
@@ -351,7 +350,7 @@ lvgl:
             widgets:
               - label:
                   align: left_mid
-                  x: 6
+                  x: 5
                   y: -59
                   height: 18
                   text: "\U000F062E"
@@ -359,7 +358,7 @@ lvgl:
                   text_color: 0x4FD8FA
               - label:
                   align: left_mid
-                  x: 25
+                  x: 24
                   y: -60
                   text: "网络参数"
                   text_font: hsr_font_small
@@ -379,7 +378,7 @@ lvgl:
               # 第2行：信号强度
               - label:
                   align: left_mid
-                  x: 6
+                  x: 5
                   y: -4
                   text: "\U000F05A9"
                   text_font: mdi_icons
@@ -387,7 +386,7 @@ lvgl:
               - label:
                   id: sys_rssi_label
                   align: left_mid
-                  x: 25
+                  x: 24
                   y: -4
                   text: "RSSI: #757575 --#"
                   text_font: hsr_font_small
@@ -396,7 +395,7 @@ lvgl:
               # 第4行：WiFi 连接
               - label:
                   align: left_mid
-                  x: 6
+                  x: 5
                   y: 52
                   text: "\U000F059F"
                   text_font: mdi_icons
@@ -404,7 +403,7 @@ lvgl:
               - label:
                   id: sys_gw3_label
                   align: left_mid
-                  x: 25
+                  x: 24
                   y: 52
                   text: "WiFi: #757575 --#"
                   text_font: hsr_font_small
@@ -413,7 +412,7 @@ lvgl:
               # 第3行：外网（MQTT 通道状态）
               - label:
                   align: left_mid
-                  x: 6
+                  x: 5
                   y: 24
                   text: "\U000F0FA8"
                   text_font: mdi_icons
@@ -421,7 +420,7 @@ lvgl:
               - label:
                   id: sys_wait_label
                   align: left_mid
-                  x: 25
+                  x: 24
                   y: 24
                   text: "MQTT: #757575 --#"
                   text_font: hsr_font_small
@@ -430,7 +429,7 @@ lvgl:
               # 第1行：信号质量（使用 signal 图标，比 DNS 更贴合语义）
               - label:
                   align: left_mid
-                  x: 6
+                  x: 5
                   y: -32
                   text: "\U000F04C5"
                   text_font: mdi_icons
@@ -438,7 +437,7 @@ lvgl:
               - label:
                   id: sys_quality_label
                   align: left_mid
-                  x: 25
+                  x: 24
                   y: -32
                   text: "SIGQ: #757575 --#"
                   text_font: hsr_font_small
@@ -469,7 +468,7 @@ lvgl:
         - label:
             align: top_left
             x: 68
-            y: 14
+            y: 12
             text: "系统信息"
             text_font: hsr_font_medium
             text_color: 0xB39DFF

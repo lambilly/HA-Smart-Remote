@@ -190,6 +190,9 @@
       - "\U000F0769"   # mdi:ceiling-light 主灯（灯光三级 房间主灯）
       - "\U000F0914"   # mdi:track-light 筒灯（含过道、玄关灯）
       - "\U000F1051"   # mdi:led-strip-variant 灯带
+      - "\U000F075F"   # mdi:volume-mute 提示音关（三级页）
+      - "\U000F032C"   # mdi:led-on 屏显开（三级页）
+      - "\U000F032E"   # mdi:led-variant-off 屏显关（三级页）
       - "\U000F066F"   # mdi:globe-light 柜灯（橱柜/酒柜/电视柜）
       - "\U000F06B5"   # mdi:lamp 床头灯
       - "\U000F095F"   # mdi:desk-lamp 台灯
@@ -254,6 +257,7 @@
       - "\U000F0010"   # mdi:account-multiple-plus 客人
       - "\U000F057E"   # mdi:volume-high 语音广播
       - "\U000F075A"   # mdi:music 首页音乐图标
+      - "\U000F04C3"   # mdi:speaker 二级页音响图标（补进 mdi_glyphs，否则二级页方框）
       - "\U000F1BF6"   # mdi:cloud-off 数据通道断开（实心断云）
       - "\U000F0164"   # mdi:cloud-off-outline 断云描边版（备用）
       - "\U000F0002"   # mdi:access-point-network 网络运行（网络页左列标题）
@@ -311,4 +315,12 @@
       - "\U000F1847"   # mdi:curtains-closed 布帘闭合
       - "\U000F1A2B"   # mdi:blinds-horizontal 横向百叶拉开（次卧/书房）
       - "\U000F1A2C"   # mdi:blinds-horizontal-closed 横向百叶闭合（次卧/书房）
+# 音乐二级页大图标（72px）：只含 music+speaker 两个字形，避免整套字体撑大固件
+- file: "fonts/materialdesignicons-webfont.ttf"
+  id: mdi_icons_72
+  size: 72
+  bpp: 4
+  glyphs:
+      - "\U000F075A"   # mdi:music 客厅音乐
+      - "\U000F04C3"   # mdi:speaker 书房音响
 

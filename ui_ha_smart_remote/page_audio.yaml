@@ -1,0 +1,407 @@
+# ==========================================================
+# 三级页：音响（HA 媒体播放器控制）— 粉色系 0xFF7EB3
+#   由二级页 music_menu_page 的「音响」键进入；返回回二级菜单
+#   播控/音量直连 media_player.hifi_usb_audio；右上角电源开关
+#   控制 switch.cmpower_w1_slave_switch（音响排插 CMPOWER W1，原 yin_xiang_pai_cha 已随设备改名失效）
+#   状态由下行数据帧 media2_state / media2_title / media2_vol /
+#   media2_power 回灌（与音乐页 media_* 分列，互不影响）
+#   注意：本页所有 widget id 与 script id 均加 audio_ 前缀，避免与
+#   page_music.yaml 同名冲突（ESPHome 全局 id 唯一）
+# ==========================================================
+
+script:
+  - id: hsr_audio_adjust
+    parameters:
+      delta: int
+    then:
+      - lambda: |-
+          int v = id(hsr_media2_volume) + delta;
+          if (v < 0) v = 0;
+          if (v > 100) v = 100;
+          id(hsr_media2_volume) = v;
+          // 音量条同步（满幅 293 = 卡内 140..433）
+          lv_obj_set_width(id(audio_vol_bar), 293 * v / 100);
+      - lvgl.label.update:
+          id: audio_volume_label
+          text: !lambda |-
+            char b[16];
+            snprintf(b, sizeof(b), "%d%%", id(hsr_media2_volume));
+            return std::string(b);
+      - mqtt.publish:
+          topic: esphome/ha-smart-remote/state/set
+          qos: 1
+          payload: !lambda |-
+            char b[256];
+            snprintf(b, sizeof(b),
+              "{\"entity\":\"media_player.hifi_usb_audio\","
+              "\"service\":\"media_player/volume_set\","
+              "\"data\":{\"volume_level\":%.2f}}",
+              (double) (id(hsr_media2_volume) / 100.0f));
+            return std::string(b);
+
+  # 右上角电源开关：切音响排插；本地乐观翻转图标，下一帧 media2_power 校正
+  - id: hsr_audio_power
+    then:
+      - lambda: |-
+          id(media2_power) = id(media2_power) > 0 ? 0 : 1;
+          // 图标固定 power，仅用颜色区分：开机粉 / 关机灰蓝（音量色）
+          // 外框同步：开机粉 / 关机灰蓝（关机不出现粉色）
+          lv_obj_set_style_text_color(id(audio_power_icon),
+              lv_color_hex(id(media2_power) > 0 ? 0xFF7EB3 : 0x8AA6C8), 0);
+          lv_obj_set_style_border_color(id(audio_power_btn),
+              lv_color_hex(id(media2_power) > 0 ? 0xFF7EB3 : 0x8AA6C8), 0);
+      - mqtt.publish:
+          topic: esphome/ha-smart-remote/state/set
+          qos: 1
+          payload: '{"entity":"switch.cmpower_w1_slave_switch","service":"switch/toggle","data":{}}'
+
+lvgl:
+  pages:
+    - id: audio_page
+      width: 480
+      height: 320
+      bg_color: 0x0A0F18
+      scrollable: false
+      scrollbar_mode: "OFF"
+      on_load:
+        - lambda: 'id(hsr_current_page) = 7;'   # 音响页：单独页码，开启本页 2s interval
+      widgets:
+        # ---------------- 顶栏：返回箭头 / 时间 / 天气 ----------------
+        - button:
+            align: top_left
+            x: 8
+            y: 4
+            width: 52
+            height: 36
+            bg_color: 0x1B3A5E
+            border_width: 0
+            outline_width: 0
+            radius: 8
+            on_press:
+              - lvgl.page.show: music_menu_page
+            widgets:
+              - label:
+                  align: center
+                  text: "\U000F0141"
+                  text_font: mdi_icons_36
+                  text_color: 0xFF7EB3
+        - label:
+            align: top_left
+            x: 68
+            y: 12
+            text: "书房音响"
+            text_font: hsr_font_medium
+            text_color: 0xFF7EB3
+        - label:
+            id: audio_datetime
+            align: top_mid
+            y: 14
+            text: "21:00"
+            text_font: hsr_font_medium
+            text_color: 0xFFFFFF
+        - label:
+            id: audio_weather
+            align: top_right
+            x: -12
+            y: 14
+            text: "--"
+            text_font: ui_font_notify_sm
+            text_color: 0xFFFFFF
+
+        # ---------------- 封面 / 曲名 / 状态 / 音量（合并单卡 460×158） ----------------
+        - obj:
+            x: 10
+            y: 52
+            width: 460
+            height: 169
+            bg_color: 0x16345C
+            border_width: 1
+            border_color: 0x2A5A8C
+            outline_width: 0
+            radius: 14
+            pad_all: 0
+            scrollable: false
+            widgets:
+              # 左侧封面块（深粉底 + 喇叭 + AUDIO 小字）
+              - obj:
+                  align: top_left
+                  x: 16
+                  y: 16
+                  width: 110
+                  height: 126
+                  bg_color: 0x3A1E2E
+                  pad_all: 0
+                  border_width: 1
+                  border_color: 0x7E3D5E
+                  outline_width: 0
+                  radius: 12
+                  scrollable: false
+                  widgets:
+                    - label:
+                        align: center
+                        y: -14
+                        text: "\U000F04C3"
+                        text_font: mdi_icons_44
+                        text_color: 0xFF7EB3
+                    - label:
+                        align: center
+                        y: 30
+                        text: "AUDIO"
+                        text_font: hsr_font_small
+                        text_color: 0xFFB8D4
+              # 曲名 / 播放状态（宽度收窄给右上角电源键让位）
+              - label:
+                  align: top_left
+                  id: audio_title_label
+                  x: 140
+                  y: 14
+                  width: 268
+                  long_mode: CLIP
+                  text: "客厅电视"
+                  text_font: ui_font_notify_large
+                  text_color: 0xFFFFFF
+              - label:
+                  align: top_left
+                  id: audio_state_label
+                  x: 140
+                  y: 44
+                  width: 268
+                  long_mode: CLIP
+                  text: "已暂停"
+                  text_font: hsr_font_notify
+                  text_color: 0xFF7EB3
+              # 右上角电源开关（卡片内 x=410,y=16，与左侧封面块同为 16px 边距）
+              - button:
+                  id: audio_power_btn
+                  align: top_left
+                  x: 410
+                  y: 16
+                  width: 34
+                  height: 34
+                  bg_color: 0x0E2036
+                  border_width: 1
+                  border_color: 0x8AA6C8
+                  outline_width: 0
+                  radius: 8
+                  on_click:
+                    - script.execute: hsr_audio_power
+                  widgets:
+                    - label:
+                        align: center
+                        id: audio_power_icon
+                        text: "\U000F0425"
+                        text_font: mdi_icons_20
+                        text_color: 0x8AA6C8
+              # 音量行：喇叭 + 音量 + − 数值 +
+              - label:
+                  align: top_left
+                  x: 140
+                  y: 82
+                  text: "\U000F057E"
+                  text_font: mdi_icons_20
+                  text_color: 0xFF7EB3
+              - label:
+                  align: top_left
+                  x: 168
+                  y: 80
+                  text: "音量"
+                  text_font: hsr_font_medium
+                  text_color: 0x8AA6C8
+              - button:
+                  align: top_left
+                  x: 214
+                  y: 70
+                  width: 44
+                  height: 40
+                  bg_color: 0x1B3A5E
+                  border_width: 0
+                  outline_width: 0
+                  radius: 8
+                  on_click:
+                    - script.execute:
+                        id: hsr_audio_adjust
+                        delta: -5
+                  widgets:
+                    - label:
+                        align: center
+                        text: "\U000F0374"
+                        text_font: mdi_icons_20
+                        text_color: 0xFF7EB3
+              - label:
+                  align: top_left
+                  id: audio_volume_label
+                  x: 268
+                  y: 77
+                  width: 64
+                  text_align: center
+                  long_mode: CLIP
+                  text: "50%"
+                  text_font: ui_font_notify_large
+                  text_color: 0xFFFFFF
+              - button:
+                  align: top_left
+                  x: 342
+                  y: 70
+                  width: 44
+                  height: 40
+                  bg_color: 0x1B3A5E
+                  border_width: 0
+                  outline_width: 0
+                  radius: 8
+                  on_click:
+                    - script.execute:
+                        id: hsr_audio_adjust
+                        delta: 5
+                  widgets:
+                    - label:
+                        align: center
+                        text: "\U000F0415"
+                        text_font: mdi_icons_20
+                        text_color: 0xFF7EB3
+              # 音量条：底槽 + 粉色填充
+              - obj:
+                  align: top_left
+                  x: 140
+                  y: 132
+                  width: 293
+                  height: 10
+                  radius: 5
+                  bg_color: 0x0E2036
+                  border_width: 0
+                  outline_width: 0
+                  scrollable: false
+              - obj:
+                  align: top_left
+                  id: audio_vol_bar
+                  x: 140
+                  y: 132
+                  width: 146
+                  height: 10
+                  radius: 5
+                  bg_color: 0xFF7EB3
+                  border_width: 0
+                  outline_width: 0
+                  scrollable: false
+
+        # ---------------- 播放控制：三等宽按钮，文字居中 ----------------
+        - button:
+            x: 10
+            y: 232
+            width: 146
+            height: 68
+            bg_color: 0x1B3A5E
+            border_width: 1
+            border_color: 0x2A5A8C
+            outline_width: 0
+            radius: 12
+            on_click:
+              - script.execute:
+                  id: hsr_set
+                  entity: "media_player.hifi_usb_audio"
+                  service: "media_player/media_previous_track"
+                  data: '{}'
+            widgets:
+              - label:
+                  align: center
+                  y: 0
+                  text: "\U000F04AE"
+                  text_font: mdi_icons_36
+                  text_color: 0xFF7EB3
+        - button:
+            x: 167
+            y: 232
+            width: 146
+            height: 68
+            bg_color: 0x1B3A5E
+            border_width: 1
+            border_color: 0x2A5A8C
+            outline_width: 0
+            radius: 12
+            on_click:
+              - script.execute:
+                  id: hsr_set
+                  entity: "media_player.hifi_usb_audio"
+                  service: "media_player/turn_on"
+                  data: '{}'
+              - script.execute:
+                  id: hsr_set
+                  entity: "media_player.hifi_usb_audio"
+                  service: "media_player/media_play_pause"
+                  data: '{}'
+            widgets:
+              - label:
+                  align: center
+                  y: 0
+                  text: "\U000F040E"
+                  text_font: mdi_icons_36
+                  text_color: 0xFF7EB3
+        - button:
+            x: 324
+            y: 232
+            width: 146
+            height: 68
+            bg_color: 0x1B3A5E
+            border_width: 1
+            border_color: 0x2A5A8C
+            outline_width: 0
+            radius: 12
+            on_click:
+              - script.execute:
+                  id: hsr_set
+                  entity: "media_player.hifi_usb_audio"
+                  service: "media_player/media_next_track"
+                  data: '{}'
+            widgets:
+              - label:
+                  align: center
+                  y: 0
+                  text: "\U000F04AD"
+                  text_font: mdi_icons_36
+                  text_color: 0xFF7EB3
+
+# ---------------- 状态刷新（下行数据帧回灌）----------------
+interval:
+  - interval: 2s
+    then:
+      - lambda: |-
+          if (!id(lvgl_ready)) return;
+          if (id(hsr_current_page) != 7) return;   // 音响页
+          if (id(hsr_screen_off)) return;
+          // 曲名
+          std::string ti = id(media2_title);
+          if (ti.empty()) ti = "HiFi";
+          // 播放状态转中文
+          std::string st = id(media2_state);
+          if (st == "playing")      st = "播放中";
+          else if (st == "paused")   st = "已暂停";
+          else if (st == "idle")     st = "空闲";
+          else if (st == "standby")  st = "待机";
+          else if (st == "on")       st = "已开启";
+          else if (st == "off")      st = "已关闭";
+          // 关机时 HA 实体 unavailable（排插断电）；unknown 同理兜底
+          else if (st == "unavailable") st = "关机";
+          else if (st == "unknown")  st = "--";
+          else if (st.empty())       st = "--";
+          static std::string last_st, last_ti;
+          if (st != last_st) { last_st = st; lv_label_set_text(id(audio_state_label), st.c_str()); }
+          if (ti != last_ti) { last_ti = ti; lv_label_set_text(id(audio_title_label), ti.c_str()); }
+          // 音量：帧回灌校正（乐观更新后下一帧对齐）
+          static int last_vol = -1;
+          if (id(hsr_media2_volume) != last_vol) {
+            last_vol = id(hsr_media2_volume);
+            lv_obj_set_width(id(audio_vol_bar), 293 * last_vol / 100);
+            char b[16];
+            snprintf(b, sizeof(b), "%d%%", last_vol);
+            lv_label_set_text(id(audio_volume_label), b);
+          }
+          // 电源状态：帧回灌校正图标
+          static int last_pw = -1;
+          if (id(media2_power) != last_pw) {
+            last_pw = id(media2_power);
+            // 图标固定 power，仅用颜色区分：开机粉 / 关机灰蓝（音量色）
+            // 外框同步：开机粉 / 关机灰蓝（关机不出现粉色）
+            lv_obj_set_style_text_color(id(audio_power_icon),
+                lv_color_hex(last_pw > 0 ? 0xFF7EB3 : 0x8AA6C8), 0);
+            lv_obj_set_style_border_color(id(audio_power_btn),
+                lv_color_hex(last_pw > 0 ? 0xFF7EB3 : 0x8AA6C8), 0);
+          }

@@ -127,18 +127,18 @@ lvgl:
             pad_all: 0
             scrollable: false
             widgets:
-              # 标题行（横线上方）：通知响铃图标 + 标题（左）+ 收到时间（右对齐靠右边距）
-              #   图标与概览「通知」键同款铃铛 F009F、主题黄；整体左对齐横线 x16
-              #   图标框 16-32（宽16），标题 x34 → 图标-标题框距 2px（较原布局+2px）
+              # 标题行（横线上方）：黄色铃铛 + 标题（左）+ 收到时间（右对齐靠右边距）
+              #   铃铛 F009F 主题黄；标题前不再带推送裸 MDI 图标（清洗函数已剔除）
+              #   铃铛+标题整体较原布局右移3px：铃铛 x19、标题 x37（原 x16/x34）
               - label:
-                  x: 16
+                  x: 19
                   y: 14
                   text: "\U000F009F"
                   text_font: mdi_icons
                   text_color: 0xFFD54F
               - label:
                   id: notify_title_label
-                  x: 34
+                  x: 37
                   y: 8
                   text: "暂无消息"
                   text_font: ui_font_notify_sm
@@ -146,7 +146,7 @@ lvgl:
               - label:
                   id: notify_time_label
                   align: top_right
-                  x: -16
+                  x: -19
                   y: 9
                   text: ""
                   text_font: hsr_font_small
@@ -198,7 +198,7 @@ lvgl:
         - button:
             x: 10
             y: 268
-            width: 144
+            width: 146
             height: 44
             bg_color: 0x1B3A5E
             border_width: 1
@@ -221,9 +221,9 @@ lvgl:
                   text_color: 0xFFFFFF
 
         - button:
-            x: 168
+            x: 167
             y: 268
-            width: 144
+            width: 146
             height: 44
             bg_color: 0x1B3A5E
             border_width: 1
@@ -243,9 +243,9 @@ lvgl:
                   text_color: 0xFFFFFF
 
         - button:
-            x: 326
+            x: 324
             y: 268
-            width: 144
+            width: 146
             height: 44
             bg_color: 0x1B3A5E
             border_width: 1

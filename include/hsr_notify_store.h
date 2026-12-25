@@ -411,9 +411,12 @@ static void push(const std::string &title, const std::string &msg, uint32_t ts) 
   // 去重必须拿「处理后的值」比对（11-01 修）：以前在上层用原始载荷比，
   //   而缓冲区里存的是 normalize + filter + 折行之后的结果，两者永不相等，
   //   QoS1 的重投会重复入列。现在挪到入库前一刻做。
-  if (count > 0) {
-    const Slot &last = slots[(head - 1 + 8) % 8];
-    if (last.ts == tt && last.title == t && last.msg == b) return;
+  // 12-08 修：不再只比最后一条、也不比 ts——同一 NOTIFYID 多次推送时
+  //   NR 每次都用当前时间当 ts，ts 永远不同，导致重复入列把未读数刷高。
+  //   改为遍历全部有效槽，只要标题+正文相同就视作同一条，直接跳过。
+  for (int k = 0; k < count; k++) {
+    const Slot &old = slots[((head - 1 - k) % 8 + 8) % 8];
+    if (old.title == t && old.msg == b) return;
   }
 
   Slot &s = slots[head];

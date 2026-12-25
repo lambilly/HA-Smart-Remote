@@ -137,7 +137,7 @@ lvgl:
               - script.stop: hsr_home_tap
               - script.execute:
                   id: hsr_set
-                  entity: "light.quan_wu_deng_guang"
+                  entity: "light.all_lights_group"
                   service: "light/turn_off"
                   data: "{}"
             widgets:

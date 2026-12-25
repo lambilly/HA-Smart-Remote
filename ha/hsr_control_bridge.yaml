@@ -52,16 +52,14 @@ automation:
         - button.press
       allowed_entities:
         # 只开一盏灯脚本
-        - script.hsr_light_on_one
-        - script.hsr_media_cmd
         # 场景离家/休息：直接按下概览同款按钮，由按钮触发 quick_* 事件
         - button.quick_leave
         - button.quick_rest
-        - script.hsr_scene_voice
-        - script.hsr_scene_motion
-        # 场景页新增两键（与中控右侧边栏同源）：电视开关 / 窗帘自动
+        - switch.voice_auto
+        - switch.motion
+        # 场景页新增两键（与中控右侧边栏同源）：电视开关 / 回家按钮
         - switch.tv_power
-        - switch.curtain_auto
+        - button.quick_home
         # 灯光 6 区 + 全屋组（二级页）
         - light.livingroom_main
         - light.dining_main
@@ -115,15 +113,18 @@ automation:
         - climate.ac_04
         # 四台空调自带提示音 / 屏显开关（三级页右下双键）
         - switch.ac_01_prompt_tone
-        - switch.ac_01_screen_display
+        - switch.208907215082288_screen_display_alternate
         - switch.ac_02_prompt_tone
-        - switch.ac_02_screen_display
+        - switch.208907213270301_screen_display_alternate
         - switch.ac_03_prompt_tone
-        - switch.ac_03_screen_display
+        - switch.210006724901473_screen_display_alternate
         - switch.ac_04_prompt_tone
-        - switch.ac_04_screen_display
+        - switch.210006724901502_screen_display_alternate
         # 音乐
         - media_player.tv_speaker
+        # 书房音响（三级 audio_page）：播放器控制 + 音响排插分控电源
+        - media_player.hifi_usb_audio
+        - switch.cmpower_w1_slave_switch
     actions:
       - choose:
           # ---------- 设备能力适配（固件只发语义意图，这里落到真正可用的服务） ----------
