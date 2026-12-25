@@ -13,6 +13,7 @@ deploy/
 backups/
 *.bak
 *.bak.*
+*.bak_*
 
 # ---------- 一次性调试 / 个人工作流脚本（含本地环境路径，不入库）----------
 case/scripts/archived_*.py
@@ -32,6 +33,8 @@ case/scripts/tree_dashboards.py
 # ---------- ESPHome / 构建产物 ----------
 .esphome/
 .pio/
+hardware/kicad/.history/
+hardware/kicad/.hq/
 *.bin
 *.elf
 *.map
