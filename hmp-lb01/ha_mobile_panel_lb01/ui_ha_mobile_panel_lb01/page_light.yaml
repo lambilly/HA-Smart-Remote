@@ -1,0 +1,1096 @@
+# ==========================================================
+# 二级页：灯光 —— 六分区列表（客厅/餐厅/主卧/次卧/书房/阳台）
+#   横向卡片，左侧装饰竖线颜色与图标同步（开=橙 / 关=灰，见 ui_common）
+#   图标统一改用 mdi:ceiling-light-multiple-outline（吊灯组，U+F18DE）
+# 三级页：light_detail_page —— 动态列布局（on_load 按房间灯数排布）
+#   客厅 / 餐厅 / 主卧 6 格：2 列 × 3 行（横向卡片，左侧竖线）
+#   阳台 3 格：灯带 / 阳台灯 / 晾衣架（短按循环 上升→下降→暂停）
+#     前两格按 lg 状态着色；第三格无状态回灌，由 hmp_balcony_refresh 按本地动作态
+#     驱动图标与配色（待机紫/上升绿/下降蓝/暂停黄）
+#   其余房间 n=2/3/4/5 格：n 列竖形按键，高度占满（底部边距 20px）
+#   竖形按键顶部加装饰横线；线色与图标同步（开=橙 / 关=灰）
+#   名称≤4 字（超长去房间前缀，如 书房床头灯→床头灯），字号 16px
+#   格子状态由下行数据帧 lg0..lg26 回灌（组格任一盏亮即算开）
+#   单灯/组灯点击经 hmp_light_toggle_cell 发 light/toggle；阳台晾衣架格走 cover 专用分支
+#   R74：三级 27 格图标逐项对齐 HCP（仅厨房灯→主灯 F0769、水房灯→筒灯 F0914 两处变更）
+#   R75：修复 27 格图标从未写入控件（hmp_cell_icons 只 push_back 未 lv_label_set_text），屏幕原先全是默认灯泡 F06E8
+# ==========================================================
+
+script:
+  # 短按进房间详情：on_press 即启动（释放类 CLICKED 事件易丢，音乐键改 on_press 已验证有效），
+  # 250ms 后进详情；长按(>=400ms)时 on_long_press 先 stop 本 script 再关整房灯
+  - id: hmp_room_tap
+    mode: restart
+    parameters:
+      room: int
+    then:
+      - delay: 250ms
+      - script.execute:
+          id: hmp_light_fill_room
+          room: !lambda 'return room;'
+      - script.execute: hmp_light_layout_cells
+      - lvgl.page.show: light_detail_page
+  # 点二级分区时调用：按房间号填格子表（实体/名称/状态下标/数量）
+  - id: hmp_light_fill_room
+    parameters:
+      room: int
+    then:
+      - lambda: |-
+          // 27 盏灯 + 1 晾衣架实体表：与 HA group 集成（core.config_entries）一致，
+          // 0..23 为原 24 项（lg0..lg23），25..27 为厨房灯/水房灯/主卫灯（lg24..lg26），
+          // 下标与 HA hmp_display_push.yaml 的 lg 实体一一对应
+          static const char* E[] = {
+            "light.lg05",      // 0 客厅灯
+            "light.chu_gui_deng_switch",                        // 1 橱柜灯
+            "light.ke_ting_deng_dai_switch",                    // 2 客厅灯带
+            "light.lg00",         // 3 电视灯
+            "light.ke_ting_tong_deng_switch",                   // 4 客厅筒灯
+            "light.lg09",           // 5 过道灯1
+            "light.lg10",         // 6 过道灯2
+            "light.lg04",       // 7 餐厅灯
+            "light.can_ting_deng_dai_switch",                   // 8 餐厅灯带
+            "light.jiu_gui_deng_switch",                        // 9 酒柜灯
+            "light.can_ting_tong_deng_switch",                  // 10 餐厅筒灯
+            "light.lg01",       // 11 主卧灯
+            "light.zhu_wo_deng_dai_switch",                     // 12 主卧灯带
+            "light.zhu_wo_tong_deng_switch",                    // 13 主卧筒灯
+            "light.zhu_wo_xuan_guan_deng",                      // 14 主卧玄关灯
+            "light.lg06",        // 15 主卧床头灯
+            "light.lg03",       // 16 次卧灯
+            "light.lg07",        // 17 次卧床头灯
+            "light.ci_wo_tong_deng_switch",                     // 18 次卧筒灯
+            "light.lg02",       // 19 书房灯
+            "light.lg08",        // 20 书房床头灯
+            "light.lg11",        // 21 台灯
+            "light.yang_tai_deng_dai_switch",                   // 22 阳台灯带
+            "light.lg12",                     // 23 阳台灯
+            "cover.airer_01",                      // 24 阳台晾衣架（三步循环，xiaomi_miot 视图，HA 桥接白名单已放行）
+            "light.chu_fang_deng",                              // 25 厨房灯（餐厅第 5 格，lg24）
+            "light.shui_fang_deng_switch",                      // 26 水房灯（餐厅第 6 格，lg25）
+            "light.zhu_wei_deng_guang",                         // 27 主卫灯（主卧第 6 格，lg26）
+          };
+          // 格子表：名称（≤4 字，超长时去掉房间前缀，如 书房床头灯→床头灯）
+          static const char* N[] = {
+            "客厅灯", "灯带", "筒灯", "电视灯", "橱柜灯", "过道灯",
+            "餐厅灯", "灯带", "酒柜灯", "筒灯", "厨房灯", "水房灯",
+            "主卧灯", "灯带", "筒灯", "玄关灯", "床头灯", "主卫灯",
+            "次卧灯", "床头灯", "筒灯",
+            "书房灯", "床头灯", "台灯",
+            "灯带", "阳台灯", "晾衣架",
+          };
+          // 格子图标类别：按【显示顺序】与 N[] 一一对应（不是 E[]/lg 的物理灯顺序）
+          //   F0769 主灯 / F0914 筒灯（含过道、玄关、主卫）/ F1051 灯带 / F066F 柜灯 /
+          //   F06B5 床头灯 / F095F 台灯 / F02C8 晾衣架
+          //   R74：全部 27 格图标逐项对齐 HCP 三级灯光；厨房灯=f0769 主灯、水房灯=f0914 筒灯
+          //        （R52 曾单独改为 F179B 吸顶灯 / F091D 壁灯，现撤销）
+          static const char* CAT[] = {
+            "\U000F0769",  // 0 客厅灯 主灯
+            "\U000F1051",  // 1 灯带（客厅灯带）
+            "\U000F0914",  // 2 筒灯（客厅筒灯）
+            "\U000F066F",  // 3 电视灯 柜灯
+            "\U000F066F",  // 4 橱柜灯 柜灯
+            "\U000F0914",  // 5 过道灯（两盏组）筒灯
+            "\U000F0769",  // 6 餐厅灯 主灯
+            "\U000F1051",  // 7 灯带（餐厅灯带）
+            "\U000F066F",  // 8 酒柜灯 柜灯
+            "\U000F0914",  // 9 筒灯（餐厅筒灯）
+            "\U000F0769",  // 10 厨房灯 主灯（R74 对齐 HCP）
+            "\U000F0914",  // 11 水房灯 筒灯（R74 对齐 HCP）
+            "\U000F0769",  // 12 主卧灯 主灯
+            "\U000F1051",  // 13 灯带（主卧灯带）
+            "\U000F0914",  // 14 筒灯（主卧筒灯）
+            "\U000F0914",  // 15 玄关灯 筒灯
+            "\U000F06B5",  // 16 床头灯（主卧床头灯）
+            "\U000F0914",  // 17 主卫灯 筒灯
+            "\U000F0769",  // 18 次卧灯 主灯
+            "\U000F06B5",  // 19 床头灯（次卧床头灯）
+            "\U000F0914",  // 20 筒灯（次卧筒灯）
+            "\U000F0769",  // 21 书房灯 主灯
+            "\U000F06B5",  // 22 床头灯（书房床头灯）
+            "\U000F095F",  // 23 台灯
+            "\U000F1051",  // 24 灯带（阳台灯带）
+            "\U000F0769",  // 25 阳台灯 主灯
+            "\U000F02C8",  // 26 阳台晾衣架 hanger
+          };
+          // 显示顺序 → E[] 物理索引（餐厅 6：餐厅灯/灯带/酒柜灯/筒灯/厨房灯/水房灯；主卧 6：+主卫灯）
+          static const int I1[] = {0,2,4,3,1,5, 7,8,9,10,24,25, 11,12,13,14,15,26, 16,17,18, 19,20,21, 22,23,-1};
+          static const int I2[] = {-1,-1,-1,-1,-1,6, -1,-1,-1,-1,-1,-1, -1,-1,-1,-1,-1,-1, -1,-1,-1, -1,-1,-1, -1,-1,-1};
+          static const int OFF[] = {0, 6, 12, 18, 21, 24};
+          static const int CNT[] = {6, 6, 6, 3, 3, 3};
+          static const char* RN[] = {"客厅", "餐厅", "主卧", "次卧", "书房", "阳台"};
+          int r = room;
+          if (r < 0) r = 0;
+          if (r > 5) r = 5;
+          id(hmp_cell_names).clear();
+          id(hmp_cell_icons).clear();
+          id(hmp_cell_e1).clear();
+          id(hmp_cell_e2).clear();
+          id(hmp_cell_i1).clear();
+          id(hmp_cell_i2).clear();
+          for (int i = 0; i < CNT[r]; i++) {
+            int k = OFF[r] + i;
+            id(hmp_cell_names).push_back(N[k]);
+            id(hmp_cell_icons).push_back(CAT[k]);
+            int ei = I1[k];
+            if (ei >= 24) ei += 1;   // E[24]=晾衣架不占 lg 状态；lg24..26 ↔ E[25..27]（厨房/水房/主卫灯）
+            id(hmp_cell_e1).push_back(ei >= 0 ? E[ei] : "");
+            id(hmp_cell_e2).push_back(I2[k] >= 0 ? E[I2[k]] : "");
+            id(hmp_cell_i1).push_back(I1[k]);
+            id(hmp_cell_i2).push_back(I2[k]);
+          }
+          id(hmp_cell_cnt) = CNT[r];
+          id(hmp_target_name) = RN[r];
+          id(hmp_light_room) = RN[r];
+
+  # 三级灯光格自适应布局：6 键房 2×3 横卡（225/224×75），3/4/5 键房竖卡横排；
+  #   与浏览器模拟器 applyLightDetail() 完全一致，并按房间格数隐藏多余格
+  - id: hmp_light_layout_cells
+    then:
+      - lambda: |-
+          int n = id(hmp_cell_cnt);
+          if (n < 1) n = 1;
+          if (n > 6) n = 6;
+          bool pair = (n == 6);
+          lv_obj_t* cs[6] = {id(light_cell_0), id(light_cell_1), id(light_cell_2),
+                             id(light_cell_3), id(light_cell_4), id(light_cell_5)};
+          lv_obj_t* ln[6] = {id(light_cell_line_0), id(light_cell_line_1), id(light_cell_line_2),
+                             id(light_cell_line_3), id(light_cell_line_4), id(light_cell_line_5)};
+          lv_obj_t* ic[6] = {id(light_cell_icon_0), id(light_cell_icon_1), id(light_cell_icon_2),
+                             id(light_cell_icon_3), id(light_cell_icon_4), id(light_cell_icon_5)};
+          lv_obj_t* nm[6] = {id(light_cell_name_0), id(light_cell_name_1), id(light_cell_name_2),
+                             id(light_cell_name_3), id(light_cell_name_4), id(light_cell_name_5)};
+          lv_obj_t* pw[6] = {id(light_cell_pwr_0), id(light_cell_pwr_1), id(light_cell_pwr_2),
+                             id(light_cell_pwr_3), id(light_cell_pwr_4), id(light_cell_pwr_5)};
+          for (int i = 0; i < 6; i++) {
+            if (i >= n) { lv_obj_set_hidden(cs[i], true); continue; }
+            lv_obj_set_hidden(cs[i], false);
+            int x, y, w, h, lx, ly, lw, lh, ix, iy, nx, ny, nw, px, py;
+            if (pair) {
+              // R81：横卡整体内容右移 7px —— 左侧竖线左边距 9→16，对齐二级页卡片顶部横线的上边距 16
+              x = (i % 2 == 0) ? 10 : 246;
+              y = 60 + (i / 2) * 87;
+              w = (i % 2 == 0) ? 225 : 224;
+              h = 75;
+              lv_obj_set_align(ln[i], LV_ALIGN_LEFT_MID); lx = 16; ly = 0; lw = 4; lh = 44;
+              lv_obj_set_align(ic[i], LV_ALIGN_LEFT_MID); ix = 31; iy = 0;
+              lv_obj_set_align(nm[i], LV_ALIGN_LEFT_MID); nx = 83; ny = 0; nw = 64;
+              lv_obj_set_style_text_align(nm[i], LV_TEXT_ALIGN_LEFT, 0);
+              lv_obj_set_align(pw[i], LV_ALIGN_LEFT_MID); px = 156; py = 0;
+            } else {
+              // R81：竖卡整体内容下移 2px —— 顶部横线上边距 14→16，对齐二级页卡片顶部横线的上边距 16
+              w = (460 - (n - 1) * 11) / n;
+              x = 10 + i * (w + 11);
+              y = 60;
+              h = 249;
+              lv_obj_set_align(ln[i], LV_ALIGN_TOP_MID); lx = 0; ly = 16; lw = w * 4 / 5; lh = 4;
+              lv_obj_set_align(ic[i], LV_ALIGN_CENTER); ix = 0; iy = -50;
+              lv_obj_set_align(nm[i], LV_ALIGN_CENTER); nx = 0; ny = 5; nw = w - 12;
+              lv_obj_set_style_text_align(nm[i], LV_TEXT_ALIGN_CENTER, 0);
+              lv_obj_set_align(pw[i], LV_ALIGN_CENTER); px = 0; py = 60;
+            }
+            lv_obj_set_align(cs[i], LV_ALIGN_TOP_LEFT);
+            lv_obj_set_x(cs[i], x); lv_obj_set_y(cs[i], y);
+            lv_obj_set_width(cs[i], w); lv_obj_set_height(cs[i], h);
+            lv_obj_set_x(ln[i], lx); lv_obj_set_y(ln[i], ly);
+            lv_obj_set_width(ln[i], lw); lv_obj_set_height(ln[i], lh);
+            lv_obj_set_x(ic[i], ix); lv_obj_set_y(ic[i], iy);
+            lv_obj_set_x(nm[i], nx); lv_obj_set_y(nm[i], ny); lv_obj_set_width(nm[i], nw);
+            lv_obj_set_x(pw[i], px); lv_obj_set_y(pw[i], py);
+            // R75：按格写入图标类别（此前 hmp_cell_icons 只填表从未写到控件，屏幕 27 格全显示 YAML 默认灯泡 F06E8）
+            if (i < (int) id(hmp_cell_icons).size() && !id(hmp_cell_icons)[i].empty()) {
+              lv_label_set_text(ic[i], id(hmp_cell_icons)[i].c_str());
+            }
+            // 写入真实灯名（hmp_light_fill_room 已按房间填表），两字名插全角空格与三字名等宽
+            if (i < (int) id(hmp_cell_names).size() && !id(hmp_cell_names)[i].empty()) {
+              const std::string raw = id(hmp_cell_names)[i];
+              std::string label = raw;
+              if (raw.size() == 6 && (unsigned char) raw[0] >= 0xE0)
+                label = raw.substr(0, 3) + "\xE3\x80\x80" + raw.substr(3);
+              lv_label_set_text(nm[i], label.c_str());
+            }
+          }
+
+  # 阳台专用格（cell2 晾衣架）图标 + 配色
+  #   普通灯格由 ui_common 按 lg 状态统一着色；该格无灯状态回灌，
+  #   改由本地动作态驱动：动作态＝图标色=线色=名称色=边框色 + 主题深底；
+  #   待机（未操作）沿用灯格「关」的默认配色（灰图标/灰线/浅字/深蓝底/蓝边）
+  #   调用时机：进阳台三级页（on_load 会把图标写回 CAT 静态值，需覆盖）、该格短按后
+  - id: hmp_balcony_refresh
+    then:
+      - lambda: |-
+          if (id(hmp_target_name) != "阳台" || id(hmp_cell_cnt) != 3) return;
+          // 晾衣架：-1 待机＝与灯格「关」同配色 / 0 上升 绿(概览绿)
+          //          1 下降 粉(音乐粉) / 2 暂停 橙(灯光橙)
+          const char* ico;
+          uint32_t icol, ncol, bg, bd;
+          int s = id(hmp_airer_step);
+          if (s == 0)      { ico = "\U000F0737"; icol = 0x59D98B; ncol = 0x59D98B; bg = hmp_pal::lit(id(hmp_theme)); bd = 0x59D98B; }
+          else if (s == 1) { ico = "\U000F072E"; icol = 0xFF7EB3; ncol = 0xFF7EB3; bg = hmp_pal::lit(id(hmp_theme)); bd = 0xFF7EB3; }
+          else if (s == 2) { ico = "\U000F03E4"; icol = 0xFFA726; ncol = 0xFFA726; bg = hmp_pal::lit(id(hmp_theme)); bd = 0xFFA726; }
+          // 待机：完全套用灯格「关」的默认配色（随当前主题与卡片透明度）
+          else             { ico = "\U000F02C8"; icol = 0x93A9C4; ncol = 0xFFFFFF;
+                             bg = hmp_pal::card(id(hmp_theme)); bd = hmp_pal::edge(id(hmp_theme)); }
+          // 名称文字保持设备名（on_load 已写），此处只改图标与配色
+          // R52：灯名统一白色（不再随开关变色）；电源图标与灯图标/装饰线同色
+          ncol = 0xFFFFFF;
+          lv_label_set_text(id(light_cell_icon_2), ico);
+          lv_obj_set_style_text_color(id(light_cell_icon_2), lv_color_hex(icol), 0);
+          lv_obj_set_style_text_color(id(light_cell_pwr_2), lv_color_hex(icol), 0);
+          lv_obj_set_style_text_color(id(light_cell_name_2), lv_color_hex(ncol), 0);
+          lv_obj_set_style_bg_color(id(light_cell_line_2), lv_color_hex(icol), 0);
+          lv_obj_set_style_bg_color(id(light_cell_2), lv_color_hex(bg), 0);
+          lv_obj_set_style_bg_opa(id(light_cell_2), (s >= 0) ? (lv_opa_t) LV_OPA_COVER : (lv_opa_t) hmp_pal::opa(id(hmp_card_opa)), 0);
+          lv_obj_set_style_border_color(id(light_cell_2), lv_color_hex(bd), 0);
+
+  # 点三级格子：发 light/toggle（组格两盏都发）；阳台晾衣架格走 cover 专用分支
+  - id: hmp_light_toggle_cell
+    parameters:
+      cell: int
+    then:
+      # 阳台 cell2 晾衣架：短按循环 上升→下降→暂停
+      # 图标/配色由末尾的 hmp_balcony_refresh 按本地状态统一重绘（乐观反馈，不等数据帧）
+      - if:
+          condition:
+            lambda: 'return id(hmp_target_name) == "阳台" && cell == 2;'
+          then:
+            - lambda: |-
+                // -1 待机 → 0 上升 → 1 下降 → 2 暂停 → 0 上升 …
+                id(hmp_airer_step) = (id(hmp_airer_step) + 1) % 3;
+            - mqtt.publish:
+                topic: esphome/ha-mobile-panel-lb01/state/set
+                qos: 1
+                payload: !lambda |-
+                  char b[256];
+                  int s = id(hmp_airer_step);
+                  const char* svc = (s == 0) ? "cover/open_cover"
+                                  : (s == 1) ? "cover/close_cover" : "cover/stop_cover";
+                  snprintf(b, sizeof(b),
+                    "{\"entity\":\"%s\",\"service\":\"%s\",\"data\":{}}",
+                    "cover.curtain_05", svc);
+                  return std::string(b);
+      - if:
+          condition:
+            lambda: 'return (size_t)cell < id(hmp_cell_e1).size() && !(id(hmp_target_name) == "阳台" && cell == 2);'
+          then:
+            - mqtt.publish:
+                topic: esphome/ha-mobile-panel-lb01/state/set
+                qos: 1
+                payload: !lambda |-
+                  char b[192];
+                  snprintf(b, sizeof(b),
+                    "{\"entity\":\"%s\",\"service\":\"light/toggle\",\"data\":{}}",
+                    id(hmp_cell_e1)[cell].c_str());
+                  return std::string(b);
+      - if:
+          condition:
+            lambda: 'return (size_t)cell < id(hmp_cell_e2).size() && !id(hmp_cell_e2)[cell].empty() && !(id(hmp_target_name) == "阳台" && cell == 2);'
+          then:
+            - mqtt.publish:
+                topic: esphome/ha-mobile-panel-lb01/state/set
+                qos: 1
+                payload: !lambda |-
+                  char b[192];
+                  snprintf(b, sizeof(b),
+                    "{\"entity\":\"%s\",\"service\":\"light/toggle\",\"data\":{}}",
+                    id(hmp_cell_e2)[cell].c_str());
+                  return std::string(b);
+
+      # 乐观反馈：立刻翻转本地状态并重绘该格，不等 5s 数据帧（HTTP/MQTT 回程慢时点击即刻有响应）
+      - lambda: |-
+          // 阳台晾衣架格不是灯，无 lg 状态；交给 hmp_balcony_refresh，避免刷成灯格橙/灰
+          if (id(hmp_target_name) == "阳台" && cell == 2) return;
+          if ((size_t) cell >= id(hmp_cell_i1).size()) return;
+          int idx[2] = {id(hmp_cell_i1)[cell], id(hmp_cell_i2)[cell]};
+          bool on = false;
+          for (int k = 0; k < 2; k++) {
+            int i = idx[k];
+            if (i >= 0 && i < (int) id(hmp_lg).size() && id(hmp_lg)[i] > 0.5f) on = true;
+          }
+          bool next = !on;
+          for (int k = 0; k < 2; k++) {
+            int i = idx[k];
+            if (i >= 0 && i < (int) id(hmp_lg).size()) id(hmp_lg)[i] = next ? 1.0f : 0.0f;
+          }
+          lv_obj_t* cs[] = {id(light_cell_0), id(light_cell_1), id(light_cell_2),
+                            id(light_cell_3), id(light_cell_4), id(light_cell_5)};
+          lv_obj_t* ic[] = {id(light_cell_icon_0), id(light_cell_icon_1), id(light_cell_icon_2),
+                            id(light_cell_icon_3), id(light_cell_icon_4), id(light_cell_icon_5)};
+          lv_obj_t* ln[] = {id(light_cell_line_0), id(light_cell_line_1), id(light_cell_line_2),
+                            id(light_cell_line_3), id(light_cell_line_4), id(light_cell_line_5)};
+          lv_obj_t* nm[] = {id(light_cell_name_0), id(light_cell_name_1), id(light_cell_name_2),
+                            id(light_cell_name_3), id(light_cell_name_4), id(light_cell_name_5)};
+          lv_obj_t* pw[] = {id(light_cell_pwr_0), id(light_cell_pwr_1), id(light_cell_pwr_2),
+                            id(light_cell_pwr_3), id(light_cell_pwr_4), id(light_cell_pwr_5)};
+          if (cell >= 0 && cell < 6) {
+            const uint32_t fc = next ? 0xFFA726 : 0x93A9C4;
+            lv_obj_set_style_text_color(ic[cell], lv_color_hex(fc), 0);
+            lv_obj_set_style_text_color(pw[cell], lv_color_hex(fc), 0);
+            lv_obj_set_style_text_color(nm[cell], lv_color_hex(0xFFFFFF), 0);
+            // R53：开启态暖橙深底 100% 不透明（参考 HCP），关态随主题 card + 全局透明度
+            lv_obj_set_style_bg_color(cs[cell], lv_color_hex(next ? hmp_pal::lit(id(hmp_theme)) : hmp_pal::card(id(hmp_theme))), 0);
+            lv_obj_set_style_bg_opa(cs[cell], next ? (lv_opa_t) LV_OPA_COVER : (lv_opa_t) hmp_pal::opa(id(hmp_card_opa)), 0);
+            lv_obj_set_style_border_color(cs[cell], lv_color_hex(next ? 0xFFA726 : hmp_pal::edge(id(hmp_theme))), 0);
+            lv_obj_set_style_bg_color(ln[cell], lv_color_hex(fc), 0);
+          }
+      # 最后统一重绘阳台晾衣架格（覆盖上面灯格乐观反馈，并按本地动作态给专属图标配色）
+      - script.execute: hmp_balcony_refresh
+
+lvgl:
+  pages:
+    - id: light_page
+      width: 480
+      height: 320
+      bg_color: 0x0A0F18
+      bg_opa: 0%
+      scrollable: false
+      scrollbar_mode: "OFF"
+      on_load:
+        - lambda: 'id(hmp_current_page) = 255;'
+        # R42：进入灯光二级页立即按当前主题/卡片透明度重刷（卡片 YAML 默认底色 0x16345C 不透明，
+        #      原先要等 1s 巡检状态签名变化才顺带重染 → 表现为背景延迟变主题色/透明度）
+        - script.execute: hmp_apply_cards
+      widgets:
+        - button:
+            align: top_left
+            x: 8
+            y: 4
+            width: 52
+            height: 36
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 8
+            pad_all: 0
+            clickable: true
+            on_press:
+              - lvgl.page.show: home_page
+            widgets:
+              - label:
+                  align: center
+                  id: hmp_back_arrow_3
+                  text: "\U000F0141"
+                  text_font: mdi_icons_36
+                  text_color: 0xFFFFFF
+        - label:
+            align: top_mid
+            y: 6
+            text: "灯光"
+            text_font: ui_font_large
+            text_color: 0xFFFFFF
+        - label:
+            id: light_datetime
+            align: top_right
+            x: -12
+            y: 10
+            text: "21:00"
+            text_font: ui_font_medium
+            text_color: 0xFFFFFF
+        - button:
+            x: 10
+            y: 60
+            width: 146
+            height: 119
+            bg_color: 0x16345C
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 12
+            pad_all: 0
+            clickable: true
+            on_press:
+              - script.execute:
+                  id: hmp_room_tap
+                  room: 0
+            widgets:
+              - obj:
+                  id: light_line_1
+                  align: top_mid
+                  y: 16
+                  width: 116
+                  height: 4
+                  bg_color: 0xFFA726
+                  border_width: 0
+                  outline_width: 0
+                  radius: 2
+                  pad_all: 0
+              - label:
+                  id: icon_light_1
+                  align: left_mid
+                  x: 16
+                  y: 11
+                  text: "\U000F18DE"
+                  text_font: mdi_icons_44
+                  text_color: 0xFFA726
+              - label:
+                  align: left_mid
+                  x: 70
+                  y: -1
+                  text: "客厅"
+                  text_font: ui_font_large
+                  text_color: 0xFFFFFF
+              - label:
+                  id: light_state_1
+                  align: left_mid
+                  x: 70
+                  y: 27
+                  width: 74
+                  text: "全部关闭"
+                  text_font: ui_font_small
+                  text_color: 0x93A9C4
+                  long_mode: CLIP
+        - button:
+            x: 167
+            y: 60
+            width: 146
+            height: 119
+            bg_color: 0x16345C
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 12
+            pad_all: 0
+            clickable: true
+            on_press:
+              - script.execute:
+                  id: hmp_room_tap
+                  room: 1
+            widgets:
+              - obj:
+                  id: light_line_2
+                  align: top_mid
+                  y: 16
+                  width: 116
+                  height: 4
+                  bg_color: 0xFFD54F
+                  border_width: 0
+                  outline_width: 0
+                  radius: 2
+                  pad_all: 0
+              - label:
+                  id: icon_light_2
+                  align: left_mid
+                  x: 16
+                  y: 11
+                  text: "\U000F0769"
+                  text_font: mdi_icons_44
+                  text_color: 0xFFD54F
+              - label:
+                  align: left_mid
+                  x: 70
+                  y: -1
+                  text: "餐厅"
+                  text_font: ui_font_large
+                  text_color: 0xFFFFFF
+              - label:
+                  id: light_state_2
+                  align: left_mid
+                  x: 70
+                  y: 27
+                  width: 74
+                  text: "全部关闭"
+                  text_font: ui_font_small
+                  text_color: 0x93A9C4
+                  long_mode: CLIP
+        - button:
+            x: 324
+            y: 60
+            width: 146
+            height: 119
+            bg_color: 0x16345C
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 12
+            pad_all: 0
+            clickable: true
+            on_press:
+              - script.execute:
+                  id: hmp_room_tap
+                  room: 2
+            widgets:
+              - obj:
+                  id: light_line_3
+                  align: top_mid
+                  y: 16
+                  width: 116
+                  height: 4
+                  bg_color: 0xB39DFF
+                  border_width: 0
+                  outline_width: 0
+                  radius: 2
+                  pad_all: 0
+              - label:
+                  id: icon_light_3
+                  align: left_mid
+                  x: 16
+                  y: 11
+                  text: "\U000F06B5"
+                  text_font: mdi_icons_44
+                  text_color: 0xB39DFF
+              - label:
+                  align: left_mid
+                  x: 70
+                  y: -1
+                  text: "主卧"
+                  text_font: ui_font_large
+                  text_color: 0xFFFFFF
+              - label:
+                  id: light_state_3
+                  align: left_mid
+                  x: 70
+                  y: 27
+                  width: 74
+                  text: "全部关闭"
+                  text_font: ui_font_small
+                  text_color: 0x93A9C4
+                  long_mode: CLIP
+        - button:
+            x: 10
+            y: 190
+            width: 146
+            height: 119
+            bg_color: 0x16345C
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 12
+            pad_all: 0
+            clickable: true
+            on_press:
+              - script.execute:
+                  id: hmp_room_tap
+                  room: 3
+            widgets:
+              - obj:
+                  id: light_line_4
+                  align: top_mid
+                  y: 16
+                  width: 116
+                  height: 4
+                  bg_color: 0x4FD8FA
+                  border_width: 0
+                  outline_width: 0
+                  radius: 2
+                  pad_all: 0
+              - label:
+                  id: icon_light_4
+                  align: left_mid
+                  x: 16
+                  y: 11
+                  text: "\U000F0914"
+                  text_font: mdi_icons_44
+                  text_color: 0x4FD8FA
+              - label:
+                  align: left_mid
+                  x: 70
+                  y: -1
+                  text: "次卧"
+                  text_font: ui_font_large
+                  text_color: 0xFFFFFF
+              - label:
+                  id: light_state_4
+                  align: left_mid
+                  x: 70
+                  y: 27
+                  width: 74
+                  text: "全部关闭"
+                  text_font: ui_font_small
+                  text_color: 0x93A9C4
+                  long_mode: CLIP
+        - button:
+            x: 167
+            y: 190
+            width: 146
+            height: 119
+            bg_color: 0x16345C
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 12
+            pad_all: 0
+            clickable: true
+            on_press:
+              - script.execute:
+                  id: hmp_room_tap
+                  room: 4
+            widgets:
+              - obj:
+                  id: light_line_5
+                  align: top_mid
+                  y: 16
+                  width: 116
+                  height: 4
+                  bg_color: 0x59D98B
+                  border_width: 0
+                  outline_width: 0
+                  radius: 2
+                  pad_all: 0
+              - label:
+                  id: icon_light_5
+                  align: left_mid
+                  x: 16
+                  y: 11
+                  text: "\U000F095F"
+                  text_font: mdi_icons_44
+                  text_color: 0x59D98B
+              - label:
+                  align: left_mid
+                  x: 70
+                  y: -1
+                  text: "书房"
+                  text_font: ui_font_large
+                  text_color: 0xFFFFFF
+              - label:
+                  id: light_state_5
+                  align: left_mid
+                  x: 70
+                  y: 27
+                  width: 74
+                  text: "全部关闭"
+                  text_font: ui_font_small
+                  text_color: 0x93A9C4
+                  long_mode: CLIP
+        - button:
+            x: 324
+            y: 190
+            width: 146
+            height: 119
+            bg_color: 0x16345C
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 12
+            pad_all: 0
+            clickable: true
+            on_press:
+              - script.execute:
+                  id: hmp_room_tap
+                  room: 5
+            widgets:
+              - obj:
+                  id: light_line_6
+                  align: top_mid
+                  y: 16
+                  width: 116
+                  height: 4
+                  bg_color: 0xFF7EB3
+                  border_width: 0
+                  outline_width: 0
+                  radius: 2
+                  pad_all: 0
+              - label:
+                  id: icon_light_6
+                  align: left_mid
+                  x: 16
+                  y: 11
+                  text: "\U000F1051"
+                  text_font: mdi_icons_44
+                  text_color: 0xFF7EB3
+              - label:
+                  align: left_mid
+                  x: 70
+                  y: -1
+                  text: "阳台"
+                  text_font: ui_font_large
+                  text_color: 0xFFFFFF
+              - label:
+                  id: light_state_6
+                  align: left_mid
+                  x: 70
+                  y: 27
+                  width: 74
+                  text: "全部关闭"
+                  text_font: ui_font_small
+                  text_color: 0x93A9C4
+                  long_mode: CLIP
+
+    - id: light_detail_page
+      width: 480
+      height: 320
+      bg_color: 0x0A0F18
+      bg_opa: 0%
+      scrollable: false
+      scrollbar_mode: "OFF"
+      on_load:
+        - lambda: |-
+            id(hmp_current_page) = 255;
+            id(hmp_target_name) = id(hmp_light_room);
+            lv_label_set_text(id(detail_light_name), (id(hmp_light_room) + "\xC2\xB7灯光").c_str());
+        - script.execute: hmp_light_layout_cells
+        - script.execute: hmp_balcony_refresh
+        - script.execute: hmp_apply_cards
+      widgets:
+        - button:
+            align: top_left
+            x: 8
+            y: 4
+            width: 52
+            height: 36
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 8
+            pad_all: 0
+            clickable: true
+            on_press:
+              - lvgl.page.show: light_page
+            widgets:
+              - label:
+                  align: center
+                  id: hmp_back_arrow_4
+                  text: "\U000F0141"
+                  text_font: mdi_icons_36
+                  text_color: 0xFFFFFF
+        - label:
+            id: detail_light_name
+            align: top_mid
+            y: 6
+            width: 120
+            text: "客厅·灯光"
+            text_font: ui_font_large
+            text_color: 0xFFFFFF
+            text_align: center
+        - label:
+            id: detail_light_datetime
+            align: top_right
+            x: -12
+            y: 10
+            text: "21:00"
+            text_font: ui_font_medium
+            text_color: 0xFFFFFF
+        - button:
+            id: light_cell_0
+            align: top_left
+            x: 10
+            y: 60
+            width: 225
+            height: 75
+            bg_color: 0x16345C
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 12
+            pad_all: 0
+            clickable: true
+            on_press:
+              - script.execute:
+                  id: hmp_light_toggle_cell
+                  cell: 0
+            widgets:
+              - obj:
+                  id: light_cell_line_0
+                  align: left_mid
+                  x: 16
+                  y: 0
+                  width: 4
+                  height: 44
+                  bg_color: 0x93A9C4
+                  border_width: 0
+                  outline_width: 0
+                  radius: 2
+                  pad_all: 0
+              - label:
+                  id: light_cell_icon_0
+                  align: left_mid
+                  x: 31
+                  y: 0
+                  text: "\U000F06E8"
+                  text_font: mdi_icons_44
+                  text_color: 0x93A9C4
+              - label:
+                  id: light_cell_name_0
+                  align: left_mid
+                  x: 83
+                  y: 0
+                  width: 64
+                  text: "客厅灯"
+                  text_font: ui_font_large
+                  text_color: 0xFFFFFF
+              - label:
+                  id: light_cell_pwr_0
+                  align: left_mid
+                  x: 156
+                  y: 0
+                  text: "\U000F0425"
+                  text_font: mdi_icons_44
+                  text_color: 0x93A9C4
+        - button:
+            id: light_cell_1
+            align: top_left
+            x: 246
+            y: 60
+            width: 224
+            height: 75
+            bg_color: 0x16345C
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 12
+            pad_all: 0
+            clickable: true
+            on_press:
+              - script.execute:
+                  id: hmp_light_toggle_cell
+                  cell: 1
+            widgets:
+              - obj:
+                  id: light_cell_line_1
+                  align: left_mid
+                  x: 16
+                  y: 0
+                  width: 4
+                  height: 44
+                  bg_color: 0x93A9C4
+                  border_width: 0
+                  outline_width: 0
+                  radius: 2
+                  pad_all: 0
+              - label:
+                  id: light_cell_icon_1
+                  align: left_mid
+                  x: 31
+                  y: 0
+                  text: "\U000F06E8"
+                  text_font: mdi_icons_44
+                  text_color: 0x93A9C4
+              - label:
+                  id: light_cell_name_1
+                  align: left_mid
+                  x: 83
+                  y: 0
+                  width: 64
+                  text: "灯带"
+                  text_font: ui_font_large
+                  text_color: 0xFFFFFF
+              - label:
+                  id: light_cell_pwr_1
+                  align: left_mid
+                  x: 156
+                  y: 0
+                  text: "\U000F0425"
+                  text_font: mdi_icons_44
+                  text_color: 0x93A9C4
+        - button:
+            id: light_cell_2
+            align: top_left
+            x: 10
+            y: 147
+            width: 225
+            height: 75
+            bg_color: 0x16345C
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 12
+            pad_all: 0
+            clickable: true
+            on_press:
+              - script.execute:
+                  id: hmp_light_toggle_cell
+                  cell: 2
+            widgets:
+              - obj:
+                  id: light_cell_line_2
+                  align: left_mid
+                  x: 16
+                  y: 0
+                  width: 4
+                  height: 44
+                  bg_color: 0x93A9C4
+                  border_width: 0
+                  outline_width: 0
+                  radius: 2
+                  pad_all: 0
+              - label:
+                  id: light_cell_icon_2
+                  align: left_mid
+                  x: 31
+                  y: 0
+                  text: "\U000F06E8"
+                  text_font: mdi_icons_44
+                  text_color: 0x93A9C4
+              - label:
+                  id: light_cell_name_2
+                  align: left_mid
+                  x: 83
+                  y: 0
+                  width: 64
+                  text: "筒灯"
+                  text_font: ui_font_large
+                  text_color: 0xFFFFFF
+              - label:
+                  id: light_cell_pwr_2
+                  align: left_mid
+                  x: 156
+                  y: 0
+                  text: "\U000F0425"
+                  text_font: mdi_icons_44
+                  text_color: 0x93A9C4
+        - button:
+            id: light_cell_3
+            align: top_left
+            x: 246
+            y: 147
+            width: 224
+            height: 75
+            bg_color: 0x16345C
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 12
+            pad_all: 0
+            clickable: true
+            on_press:
+              - script.execute:
+                  id: hmp_light_toggle_cell
+                  cell: 3
+            widgets:
+              - obj:
+                  id: light_cell_line_3
+                  align: left_mid
+                  x: 16
+                  y: 0
+                  width: 4
+                  height: 44
+                  bg_color: 0x93A9C4
+                  border_width: 0
+                  outline_width: 0
+                  radius: 2
+                  pad_all: 0
+              - label:
+                  id: light_cell_icon_3
+                  align: left_mid
+                  x: 31
+                  y: 0
+                  text: "\U000F06E8"
+                  text_font: mdi_icons_44
+                  text_color: 0x93A9C4
+              - label:
+                  id: light_cell_name_3
+                  align: left_mid
+                  x: 83
+                  y: 0
+                  width: 64
+                  text: "电视灯"
+                  text_font: ui_font_large
+                  text_color: 0xFFFFFF
+              - label:
+                  id: light_cell_pwr_3
+                  align: left_mid
+                  x: 156
+                  y: 0
+                  text: "\U000F0425"
+                  text_font: mdi_icons_44
+                  text_color: 0x93A9C4
+        - button:
+            id: light_cell_4
+            align: top_left
+            x: 10
+            y: 234
+            width: 225
+            height: 75
+            bg_color: 0x16345C
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 12
+            pad_all: 0
+            clickable: true
+            on_press:
+              - script.execute:
+                  id: hmp_light_toggle_cell
+                  cell: 4
+            widgets:
+              - obj:
+                  id: light_cell_line_4
+                  align: left_mid
+                  x: 16
+                  y: 0
+                  width: 4
+                  height: 44
+                  bg_color: 0x93A9C4
+                  border_width: 0
+                  outline_width: 0
+                  radius: 2
+                  pad_all: 0
+              - label:
+                  id: light_cell_icon_4
+                  align: left_mid
+                  x: 31
+                  y: 0
+                  text: "\U000F06E8"
+                  text_font: mdi_icons_44
+                  text_color: 0x93A9C4
+              - label:
+                  id: light_cell_name_4
+                  align: left_mid
+                  x: 83
+                  y: 0
+                  width: 64
+                  text: "橱柜灯"
+                  text_font: ui_font_large
+                  text_color: 0xFFFFFF
+              - label:
+                  id: light_cell_pwr_4
+                  align: left_mid
+                  x: 156
+                  y: 0
+                  text: "\U000F0425"
+                  text_font: mdi_icons_44
+                  text_color: 0x93A9C4
+        - button:
+            id: light_cell_5
+            align: top_left
+            x: 246
+            y: 234
+            width: 224
+            height: 75
+            bg_color: 0x16345C
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 12
+            pad_all: 0
+            clickable: true
+            on_press:
+              - script.execute:
+                  id: hmp_light_toggle_cell
+                  cell: 5
+            widgets:
+              - obj:
+                  id: light_cell_line_5
+                  align: left_mid
+                  x: 16
+                  y: 0
+                  width: 4
+                  height: 44
+                  bg_color: 0x93A9C4
+                  border_width: 0
+                  outline_width: 0
+                  radius: 2
+                  pad_all: 0
+              - label:
+                  id: light_cell_icon_5
+                  align: left_mid
+                  x: 31
+                  y: 0
+                  text: "\U000F06E8"
+                  text_font: mdi_icons_44
+                  text_color: 0x93A9C4
+              - label:
+                  id: light_cell_name_5
+                  align: left_mid
+                  x: 83
+                  y: 0
+                  width: 64
+                  text: "过道灯"
+                  text_font: ui_font_large
+                  text_color: 0xFFFFFF
+              - label:
+                  id: light_cell_pwr_5
+                  align: left_mid
+                  x: 156
+                  y: 0
+                  text: "\U000F0425"
+                  text_font: mdi_icons_44
+                  text_color: 0x93A9C4

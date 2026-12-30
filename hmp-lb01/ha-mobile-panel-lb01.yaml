@@ -1,0 +1,1926 @@
+# ==========================================================
+# HMP-LB01 (HA Mobile Panel LB01) — 2.0 移动控制面板主固件
+#   ★ 目标：把 HA Mobile Panel v2.0.0 的完整 UI 移植到 HSR 硬件上，
+#     设备身份与 HA 侧配套包全部独立（新建 HMP-LB01 身份，与 HMP / HSR 并存）。
+#   硬件：沿用 HSR 实机板（ST7796S 320x480 SPI + FT6336U + MAX98357A + ASR-PRO + 电池 ADC GPIO4），
+#     板级配置见 ha_mobile_panel_lb01/board/board_hmp_lb01.yaml；
+#     UI 全局 ID 保留 hmp_* 前缀以与 HMP 2.0.0 页面 YAML 完全一致。
+#   ★ 一份通用配置刷多台机子：esphome.name = ha-mobile-panel-lb01，
+#     name_add_mac_suffix: true 自动追加 MAC 后 3 字节（-xxxxxx）区分设备与实体
+#   ★ 开机自动将本机硬件 MAC 后 6 位写入 NVS（hmp_dev_mac6），引导页末行显示完整 MAC（hmp_dev_mac）；
+#     热点 HMP-LB01 Hotspot <mac6> / MQTT 设备名 HMP-LB01 MQTT <mac6> /
+#     MQTT 主题根 / discovery 的 topic / unique_id / device.identifiers 全部按它运行时生成。
+#     API 加密密钥见 api.encryption.key: !secret api_key（与 HA 侧共用同一把）。
+#   MQTT 根 esphome/ha-mobile-panel-lb01-<mac6>（运行时），方向由路径语义区分：
+#     cmd/   = HA → 屏   frame / notify / asr / ack（屏用 esphome/+/cmd/* 订阅并按 payload.mac 过滤）
+#     state/ = 屏 → HA   logs / heartbeat / reset_reason / set / asr
+#     UI 按钮固定发 esphome/ha-mobile-panel-lb01/state/set（与 HA 侧控制桥一致）
+#   UI：页面 YAML 见 ha_mobile_panel_lb01/ui_ha_mobile_panel_lb01/；
+#     资源见 ha_mobile_panel_lb01/assets/、fonts/、sounds/
+#   ★ 固件版本：v2.0.0-LB01-R1（UI 基线 HMP v2.0.0-R97），见 project.version
+#   HA 侧配套包见 ha_mobile_panel_lb01/ha/，实体清单集中在 hmp_lb01_display_push.yaml 的 SLOT 表
+#   目录约定：本主配置位于 esphome 根目录，其余全部位于 ha_mobile_panel_lb01/ 下
+# ==========================================================
+
+# ★ 固定组件范围：/config/esphome/components/ 下还有旧 i2c 覆盖，
+#   不限定 components 会把内置 i2c 顶掉导致黑屏重启（与 HCP 同款防护）
+external_components:
+  - source:
+      type: local
+      path: ha_mobile_panel_lb01/components
+    components: [uart_read_line_sensor]
+
+substitutions:
+  # R68：主题仅作编译期默认占位；运行时由 hmp::mqtt_topic() 按 NVS 中的 <mac6> 生成，
+  #   因此一份通用固件可同时区分两台，无需按设备拆分配置文件
+  topic_root: esphome/ha-mobile-panel-lb01
+  topic_cmd: esphome/ha-mobile-panel-lb01/cmd
+  topic_state: esphome/ha-mobile-panel-lb01/state
+
+packages:
+  board: !include ha_mobile_panel_lb01/board/board_hmp_lb01.yaml
+  page_boot: !include ha_mobile_panel_lb01/ui_ha_mobile_panel_lb01/page_boot.yaml
+  page_provision: !include ha_mobile_panel_lb01/ui_ha_mobile_panel_lb01/page_provision.yaml
+  page_home: !include ha_mobile_panel_lb01/ui_ha_mobile_panel_lb01/page_home.yaml
+  page_scene: !include ha_mobile_panel_lb01/ui_ha_mobile_panel_lb01/page_scene.yaml
+  page_light: !include ha_mobile_panel_lb01/ui_ha_mobile_panel_lb01/page_light.yaml
+  page_curtain: !include ha_mobile_panel_lb01/ui_ha_mobile_panel_lb01/page_curtain.yaml
+  page_climate: !include ha_mobile_panel_lb01/ui_ha_mobile_panel_lb01/page_climate.yaml
+  page_music: !include ha_mobile_panel_lb01/ui_ha_mobile_panel_lb01/page_music.yaml
+  page_env: !include ha_mobile_panel_lb01/ui_ha_mobile_panel_lb01/page_env.yaml
+  page_notify: !include ha_mobile_panel_lb01/ui_ha_mobile_panel_lb01/page_notify.yaml
+  images: !include ha_mobile_panel_lb01/ui_ha_mobile_panel_lb01/images.yaml
+  cfg_v2: !include ha_mobile_panel_lb01/ui_ha_mobile_panel_lb01/cfg_v2.yaml
+  home_status_refresh: !include ha_mobile_panel_lb01/ui_ha_mobile_panel_lb01/home_status_refresh.yaml
+  page_settings: !include ha_mobile_panel_lb01/ui_ha_mobile_panel_lb01/page_settings.yaml
+  ui_common: !include ha_mobile_panel_lb01/ui_ha_mobile_panel_lb01/ui_common.yaml
+  standby_refresh: !include ha_mobile_panel_lb01/ui_ha_mobile_panel_lb01/standby_refresh.yaml
+
+font: !include ha_mobile_panel_lb01/ui_ha_mobile_panel_lb01/fonts.yaml
+
+esphome:
+  name: ha-mobile-panel-lb01
+  name_add_mac_suffix: true     # 一份固件刷两台：自动加 -xxxxxx（MAC 后 3 字节）区分
+  friendly_name: HA Mobile Panel LB01
+  project:
+    # ESPHome 2026.12：project.name 必须为「命名空间.项目名」格式
+    name: "hmp_lb01.ha_mobile_panel_lb01"
+    version: "v2.0.0-LB01-R1"
+  # 2026.12 起 esphome: 不再支持 device_description，改用 comment（HA 设备信息展示）
+  comment: "HMP-LB01 v2.0.0-LB01-R1 · HSR 硬件 480x320 · ST7796S SPI · FT6336U · MAX98357A"
+  includes:
+    - ha_mobile_panel_lb01/include/hmp_lb01_theme.h
+    - ha_mobile_panel_lb01/include/hmp_lb01_notify_store.h
+    - ha_mobile_panel_lb01/include/hmp_lb01_charset.h
+    - ha_mobile_panel_lb01/include/hmp_lb01_lunar.h
+    - ha_mobile_panel_lb01/include/hmp_lb01_hotspot.h  # R68：NVS MAC 后 6 位 → 热点名 / MQTT 设备名 / 主题根
+    - ha_mobile_panel_lb01/include/hmp_lb01_status_icons.h  # R86：首页/待机三状态图标配色（通知·手机在线·车位）
+  on_boot:
+    priority: -100
+    then:
+      # R70：开机自动把本机硬件 MAC 后 6 位与完整 MAC 写入 NVS（无需手输），
+      #   并立即切换 MQTT 根与 LWT 主题；两台设备硬件 MAC 不同，天然独立
+      - lambda: |-
+          id(hmp_dev_mac6) = hmp::hardware_mac6();
+          hmp::set_mac6(id(hmp_dev_mac6));
+          id(hmp_dev_mac) = esphome::get_mac_address_pretty();
+          hmp::set_mac_full(id(hmp_dev_mac));
+          global_preferences->sync();
+          hmp::apply_mqtt_prefix();
+      - lambda: |-
+          // R84（参照 HCP R21）：取消原第 4 档「从不」（旧 NVS 存 index 3 / 86400 秒），改为独立「自动熄屏」开关。
+          //   · 旧设备选过「从不」→ 待机屏保关 + 60 秒（保持原来完全不待机的行为）
+          //   · 自动熄屏默认开；其余档位非法值归一为 1 分钟
+          //   · 迁移只做一次（hmp_cfg_rev），之后 待机屏保/超时/自动熄屏 三项目均按用户设置持久化
+          if (id(hmp_cfg_rev) < 1) {
+            const bool was_never = (id(hmp_sleep_timeout) == 3) ||
+                                   (id(hmp_sleep_timeout_num).state >= 3600.0f);
+            if (was_never) {
+              id(hmp_auto_sleep) = false;
+              id(hmp_sleep_timeout) = 0;
+            } else if (id(hmp_sleep_timeout) < 0 || id(hmp_sleep_timeout) > 2) {
+              id(hmp_sleep_timeout) = 0;
+            }
+            id(hmp_auto_screen_off) = true;
+            id(hmp_cfg_rev) = 1;
+            global_preferences->sync();
+          }
+          id(hmp_standby) = false;
+          id(hmp_last_touch_ms) = millis();
+          // 超时秒数由档位 index 回填模板数值（0=60 / 1=180 / 2=300）
+          const float secs = (id(hmp_sleep_timeout) == 1) ? 180.0f
+                                                        : (id(hmp_sleep_timeout) == 2 ? 300.0f : 60.0f);
+          auto c = id(hmp_sleep_timeout_num).make_call();
+          c.set_value(secs);
+          c.perform();
+          if (id(hmp_auto_sleep)) id(hmp_auto_sleep_sw).turn_on();
+          else id(hmp_auto_sleep_sw).turn_off();
+      # R48：默认偏好一次性迁移（旧 NVS 存量设备）：系统音量 50%、触摸反馈音关、通知提示音关
+      - if:
+          condition:
+            lambda: 'return id(hmp_prefs_rev) < 2;'
+          then:
+            - globals.set: {id: hmp_alert_vol, value: '50'}
+            - globals.set: {id: hmp_touch_sound, value: 'false'}
+            - globals.set: {id: hmp_notify_sound, value: 'false'}
+            - globals.set: {id: hmp_prefs_rev, value: '2'}
+      # R85：系统音量默认 50% → 75%（一次性迁移：存量与全新设备统一到 75%，之后按用户滑块设置持久化）
+      - if:
+          condition:
+            lambda: 'return id(hmp_prefs_rev) < 3;'
+          then:
+            - globals.set: {id: hmp_alert_vol, value: '75'}
+            - globals.set: {id: hmp_prefs_rev, value: '3'}
+      - delay: 3s
+      - lambda: 'hmp::apply_hotspot_ssid();'   # R65：AP 启动后改为 HMP-LB01 Hotspot <mac6>
+      - delay: 17s
+      # 20s 兜底：仅当 board 侧开机路由未执行（hmp_ui_routed=false）时才切页；
+      #   否则已进首页的设备开机约 20s 会被强制再切一次 boot_page（表现为「偶尔重新显示启动页」）
+      - if:
+          condition:
+            lambda: 'return !id(hmp_ui_routed);'
+          then:
+            - if:
+                condition:
+                  lambda: 'return id(hmp_adopted);'
+                then:
+                  - lvgl.page.show: boot_page
+                else:
+                  - lvgl.page.show: provision_page
+
+logger:
+  level: INFO
+  hardware_uart: USB_SERIAL_JTAG
+  logs:
+    lvgl: WARN
+
+debug:
+  # 45s：与 30s 网格的 uptime/battery/wifi_rssi 错开，避免同帧批量上报 MQTT
+  #   造成 loop_time 尖峰（实测 30s 对齐时尖峰 120~140ms，触摸偶发卡顿）
+  update_interval: 45s
+
+api:
+  # R69：直接复用 secrets.yaml 中的 api_key（两台共用一把，HA 添加设备时填同一串）；
+  #   不再单独设 hmp_api_key
+  encryption:
+    key: !secret api_key
+  # 0s = 永不因无客户端而重启：本机是纯 MQTT 设备，HA 不经 Native API 连接，
+  #   默认 15min 会每 15 分钟强制重启一次（实测日志 [E][api:199]: No clients; rebooting）。
+  #   保留 api 组件是因为 OTA（platform: esphome）与 HA 采用设备需要它。
+  reboot_timeout: 0s
+  # HA 采用设备后记住已接入，停止显示首次接入引导页；已 adopt 时缩短开机加载页
+  on_client_connected:
+    - if:
+        condition:
+          lambda: 'return !id(hmp_adopted) && client_info.starts_with("Home Assistant");'
+        then:
+          - lambda: |-
+              id(hmp_adopted) = true;
+              id(hmp_boot_loading) = false;
+              global_preferences->sync();
+          - lvgl.page.show: home_page
+          - homeassistant.event:
+              event: esphome.hmp_lb01_panel_online
+    - if:
+        condition:
+          lambda: 'return client_info.starts_with("Home Assistant") && id(hmp_boot_loading);'
+        then:
+          - delay: 1.2s
+          - if:
+              condition:
+                lambda: 'return id(hmp_boot_loading);'
+              then:
+                - lambda: 'id(hmp_boot_loading) = false;'
+                - lvgl.page.show: home_page
+
+ota:
+  - platform: esphome
+    # 不预置 OTA 加密 key：采用设备后由 HA/ESPHome 侧自行管理
+
+wifi:
+  # 不预置家里 WiFi 账号和密码：首次开机进配网热点，按屏幕引导页填入并保存至设备 NVS
+  power_save_mode: light
+  # WiFi 连接状态：驱动首页 WIFI 图标（连接=实心 wifi，断开=画线 wifi-off）
+  on_connect:
+    # 仅记录 WiFi 连接状态；未 HA 采用前不置 hmp_adopted、不切页，始终留在首次接入引导页
+    - globals.set:
+        id: hmp_wifi_connected
+        value: "true"
+  on_disconnect:
+    - globals.set:
+        id: hmp_wifi_connected
+        value: "false"
+  ap:
+    ssid: "HMP-LB01 Hotspot"   # R65：基础名，运行时由 hmp::apply_hotspot_ssid() 追加 MAC 后 6 位
+    password: "hmp12345"   # 配网热点固定密码，与首次接入引导页文案一致
+
+captive_portal:
+
+# 首次接入引导：HA 手机端蓝牙 Improv 配网 + USB 串口 Improv 配网（与 HCP 发行版同源）
+improv_ble:
+  authorizer: none
+improv_serial:
+
+web_server:
+  port: 80
+  version: 3
+  # R65：192.168.4.1 配网页不设账号与密码，手机连上热点后直接打开
+
+# ==========================================================
+# MQTT：下行 cmd/ 全部由 HA 发布，上行 state/ 全部由屏发布
+#   topic_prefix 设为统一根后，ESPHome 自动发布的 <root>/status（LWT）
+#   与 <root>/sensor/*/state 落在根下，不与自定义 cmd/ state/ 撞名
+# ==========================================================
+mqtt:
+  broker: !secret mqtt_broker
+  port: !secret mqtt_port
+  username: !secret mqtt_username
+  password: !secret mqtt_password
+  topic_prefix: ${topic_root}
+  discovery: false
+  keepalive: 30s
+  reboot_timeout: 0s
+  clean_session: true
+  # HA 重启后 MQTT sensor 重新订阅时，若 broker 无 retained 消息会显示「未知」。
+  # 设备一连上 broker 就补一条 idle（retain），保证重新订阅立即拿到状态（与 HPH 1.0 同款）。
+  on_connect:
+    # R68/R73：固件上线按 NVS 中的 <mac6> 自动发布 3 个 HA discovery 实体（设备名 HMP-LB01 MQTT <mac6>），
+    #   discovery topic / unique_id / identifiers / state_topic 全部带 <mac6>，两台互不覆盖。
+    #   R73：不再写 device.connections（MAC）——旧版固定 discovery 曾在 HA 里把两块板的 MAC
+    #   聚到同一台设备，导致「只显示 1 台、每种实体 3 份」。
+    #   R76：identifiers 由 hmp_remote_<mac6> 改为 hmp_lb01_panel_<mac6>——旧合并设备（id 85b3…，同时挂着
+    #   hmp_remote / hmp_remote_<mac6> / hmp_remote_<mac6> 三个 identifiers）会把仍用 hmp_remote_<mac6>
+    #   的新 discovery 继续吸进同一台设备；换全新命名空间后 HA 只能各自新建·
+    #   HMP-LB01 MQTT <mac6> / HMP-LB01 MQTT <mac6> 两台独立设备（各 3 实体）。
+    #   旧合并设备需在 HA 设备页删除。（R78：一次性清理脚本 hmp_clear_legacy_discovery 已用完下线删除）
+    - mqtt.publish:
+        topic: !lambda 'return "homeassistant/binary_sensor/hmp_lb01_mqtt_" + hmp::mac6() + "_online/config";'
+        qos: 1
+        retain: true
+        payload: !lambda |-
+          char b[640];
+          const std::string m6 = hmp::mac6();
+          snprintf(b, sizeof(b),
+            "{\"name\":\"Online\",\"unique_id\":\"hmp_lb01_mqtt_%s_online\","
+            "\"state_topic\":\"%s\","
+            "\"payload_on\":\"online\",\"payload_off\":\"offline\","
+            "\"device_class\":\"connectivity\",\"icon\":\"mdi:access-point-network\","
+            "\"device\":{\"identifiers\":[\"hmp_lb01_panel_%s\"],\"name\":\"%s\"}}",
+            m6.c_str(), hmp::mqtt_topic("status").c_str(), m6.c_str(),
+            hmp::mqtt_device_name().c_str());
+          return std::string(b);
+    - mqtt.publish:
+        topic: !lambda 'return "homeassistant/sensor/hmp_lb01_mqtt_" + hmp::mac6() + "_heartbeat/config";'
+        qos: 1
+        retain: true
+        payload: !lambda |-
+          char b[640];
+          const std::string m6 = hmp::mac6();
+          snprintf(b, sizeof(b),
+            "{\"name\":\"Heartbeat\",\"unique_id\":\"hmp_lb01_mqtt_%s_heartbeat\","
+            "\"state_topic\":\"%s\","
+            "\"icon\":\"mdi:pulse\","
+            "\"device\":{\"identifiers\":[\"hmp_lb01_panel_%s\"],\"name\":\"%s\"}}",
+            m6.c_str(), hmp::mqtt_topic("state/heartbeat").c_str(), m6.c_str(),
+            hmp::mqtt_device_name().c_str());
+          return std::string(b);
+    - mqtt.publish:
+        topic: !lambda 'return "homeassistant/sensor/hmp_lb01_mqtt_" + hmp::mac6() + "_asr_cmd/config";'
+        qos: 1
+        retain: true
+        payload: !lambda |-
+          char b[640];
+          const std::string m6 = hmp::mac6();
+          snprintf(b, sizeof(b),
+            "{\"name\":\"ASR CMD\",\"unique_id\":\"hmp_lb01_mqtt_%s_asr_cmd\","
+            "\"state_topic\":\"%s\","
+            "\"icon\":\"mdi:account-voice\","
+            "\"device\":{\"identifiers\":[\"hmp_lb01_panel_%s\"],\"name\":\"%s\"}}",
+            m6.c_str(), hmp::mqtt_topic("asr").c_str(), m6.c_str(),
+            hmp::mqtt_device_name().c_str());
+          return std::string(b);
+    - mqtt.publish:
+        topic: !lambda 'return hmp::mqtt_topic("asr");'
+        payload: "asrpro:idle"
+        qos: 1
+        retain: true
+    # 首次接入（MQTT-only 部署：HA 不经 Native API 连设备，on_client_connected 永不触发）：
+    #   连上 broker 即视为接入完成 → 持久化 adopted 并自动进首页，不再卡在首次接入引导页
+    - if:
+        condition:
+          lambda: 'return !id(hmp_adopted);'
+        then:
+          - lambda: |-
+              id(hmp_adopted) = true;
+              id(hmp_boot_loading) = false;
+              global_preferences->sync();
+          - if:
+              condition:
+                lambda: 'return id(lvgl_ready);'
+              then:
+                - lvgl.page.show: home_page
+    # 已接入设备开机：启动页等待期间 MQTT 就连上 → 1.2s 后直接进首页（与 Native API 采用路径一致）
+    - if:
+        condition:
+          lambda: 'return id(hmp_adopted) && id(lvgl_ready) && id(hmp_boot_loading);'
+        then:
+          - delay: 1.2s
+          - if:
+              condition:
+                lambda: 'return id(hmp_boot_loading);'
+              then:
+                - lambda: 'id(hmp_boot_loading) = false;'
+                - lvgl.page.show: home_page
+  log_topic:
+    topic: ${topic_state}/logs
+    level: INFO
+
+  # ---------- 下行：数据帧（5s 一推，retain + QoS1，46 字段）----------
+  # SLOT 表的 key 与下面 globals 一一对应；新增字段时两侧同步加即可
+  on_json_message:
+    topic: esphome/+/cmd/frame
+    then:
+      - lambda: |-
+          // R72：+ 独占一层通配订阅，必须带 mac 且与本机 NVS 编号一致才处理
+          if (!x["mac"].is<const char *>() ||
+              std::string(x["mac"].as<const char *>()) != hmp::mac6()) return;
+          id(hmp_data_last_ms) = millis();
+          if (x["temp_in"].is<float>())        id(env_temp_in)        = x["temp_in"].as<float>();
+          if (x["humidity"].is<float>())       id(env_humidity)       = x["humidity"].as<float>();
+          if (x["pm25"].is<float>())           id(env_pm25)           = x["pm25"].as<float>();
+          if (x["temp_out"].is<float>())       id(env_temp_out)       = x["temp_out"].as<float>();
+          if (x["weather_temp"].is<float>())   id(env_weather_temp)   = x["weather_temp"].as<float>();
+          if (x["energy_today"].is<float>())   id(env_energy)         = x["energy_today"].as<float>();
+          if (x["online_count"].is<float>())   id(env_online)         = x["online_count"].as<float>();
+          if (x["weather"].is<const char *>()) id(env_weather)        = x["weather"].as<const char *>();
+          if (x["scene"].is<const char *>())   id(st_scene)           = x["scene"].as<const char *>();
+          if (x["motion_on"].is<float>())      id(sc_motion_on)       = x["motion_on"].as<float>();
+          // 感应总开关未知时写 NAN，避免关态高亮
+          id(sc_motion_on) = x["motion_on"].is<float>() ? x["motion_on"].as<float>() : NAN;
+          if (x["sc_tv"].is<float>())          id(sc_tv)              = x["sc_tv"].as<float>();
+          // 27 盏灯状态 lg0..lg26（顺序与 page_light 房间偏移表一致；24 厨房灯 / 25 水房灯 / 26 主卫灯）
+          for (int i = 0; i < 27; i++) {
+            char k[8]; snprintf(k, sizeof(k), "lg%d", i);
+            if (x[k].is<float>()) id(hmp_lg)[i] = x[k].as<float>();
+          }
+          if (x["light_state"].is<float>())    id(st_light_on)        = x["light_state"].as<float>();
+          if (x["cover_pos"].is<float>())      id(st_cover_pos)       = x["cover_pos"].as<float>();
+          if (x["climate_temp"].is<float>())   id(st_climate_temp)    = x["climate_temp"].as<float>();
+          if (x["climate_mode"].is<const char *>()) id(st_climate_mode) = x["climate_mode"].as<const char *>();
+          if (x["asr_cmd"].is<const char *>()) id(hmp_asr_cmd_text) = x["asr_cmd"].as<const char *>();
+          if (x["media_state"].is<const char *>()) id(media_state) = x["media_state"].as<const char *>();
+          if (x["media_title"].is<const char *>()) id(media_title) = x["media_title"].as<const char *>();
+          // 播放器音量回灌（HA volume_level 0..1 → 屏上 0..100；本地 ± 乐观更新后下一帧校正）
+          if (x["media_vol"].is<float>()) {
+            int v = (int) lroundf(x["media_vol"].as<float>());
+            if (v < 0) v = 0;
+            if (v > 100) v = 100;
+            id(hmp_media_volume) = v;
+          }
+          // 播放器2 hifi_usb_audio（音响页）状态回灌
+          if (x["media2_state"].is<const char *>()) id(media2_state) = x["media2_state"].as<const char *>();
+          if (x["media2_title"].is<const char *>()) id(media2_title) = x["media2_title"].as<const char *>();
+          if (x["media2_vol"].is<float>()) {
+            int v = (int) lroundf(x["media2_vol"].as<float>());
+            if (v < 0) v = 0;
+            if (v > 100) v = 100;
+            id(hmp_media2_volume) = v;
+          }
+          if (x["media2_power"].is<float>()) id(media2_power) = (int) x["media2_power"].as<float>();
+          // 音乐页循环/随机/静音/进度/排插电源回灌（参照 HCP 颜色与状态逻辑）
+          if (x["media_repeat"].is<const char *>()) id(hmp_media_repeat) = x["media_repeat"].as<const char *>();
+          if (x["media_shuffle"].is<float>()) id(hmp_media_shuffle) = x["media_shuffle"].as<float>() > 0.5f;
+          if (x["media_mute"].is<float>()) id(hmp_media_mute_l) = x["media_mute"].as<float>() > 0.5f;
+          if (x["media2_mute"].is<float>()) id(hmp_media_mute_r) = x["media2_mute"].as<float>() > 0.5f;
+          if (x["media_pos"].is<float>()) id(hmp_media_pos) = x["media_pos"].as<float>();
+          if (x["media2_pos"].is<float>()) {
+            if (id(hmp_media_zone) == 1) id(hmp_media_pos) = x["media2_pos"].as<float>();
+          }
+          id(hmp_media_pwr_state) = (id(media2_power) != 0);
+          // 首页音乐格状态关联真实媒体实体（客厅 esplayer_main / 书房 hifi_usb_audio 任一播放中即「播放中」）
+          auto playing = [](const std::string &st) {
+            return st == "playing" || st.find("播放中") != std::string::npos;
+          };
+          id(hmp_media_playing) = playing(id(media_state)) || playing(id(media2_state));
+
+          // 二三级图标状态
+          if (x["dev_l1"].is<float>()) id(dev_l1) = x["dev_l1"].as<float>();
+          if (x["dev_l2"].is<float>()) id(dev_l2) = x["dev_l2"].as<float>();
+          if (x["dev_l3"].is<float>()) id(dev_l3) = x["dev_l3"].as<float>();
+          if (x["dev_l4"].is<float>()) id(dev_l4) = x["dev_l4"].as<float>();
+          if (x["dev_l5"].is<float>()) id(dev_l5) = x["dev_l5"].as<float>();
+          if (x["dev_l6"].is<float>()) id(dev_l6) = x["dev_l6"].as<float>();
+          if (x["dev_c1"].is<float>()) id(dev_c1) = x["dev_c1"].as<float>();
+          if (x["dev_c2"].is<float>()) id(dev_c2) = x["dev_c2"].as<float>();
+          if (x["dev_c3"].is<float>()) id(dev_c3) = x["dev_c3"].as<float>();
+          if (x["dev_c4"].is<float>()) id(dev_c4) = x["dev_c4"].as<float>();
+          if (x["dev_c5"].is<float>()) id(dev_c5) = x["dev_c5"].as<float>();
+          if (x["dev_c6"].is<float>()) id(dev_c6) = x["dev_c6"].as<float>();
+          if (x["dev_a1"].is<float>()) id(dev_a1) = x["dev_a1"].as<float>();
+          if (x["dev_a2"].is<float>()) id(dev_a2) = x["dev_a2"].as<float>();
+          if (x["dev_a3"].is<float>()) id(dev_a3) = x["dev_a3"].as<float>();
+          if (x["dev_a4"].is<float>()) id(dev_a4) = x["dev_a4"].as<float>();
+          if (x["am1"].is<float>()) id(ac_md1) = x["am1"].as<float>();
+          if (x["am2"].is<float>()) id(ac_md2) = x["am2"].as<float>();
+          if (x["am3"].is<float>()) id(ac_md3) = x["am3"].as<float>();
+          if (x["am4"].is<float>()) id(ac_md4) = x["am4"].as<float>();
+          // 各台空调「室内温度」：数值则取，null/缺失则写 NAN（屏上显示 --）
+          // 用 is<float>() 一次判定（ArduinoJson 7 已弃用 containsKey）
+          id(ac_rt1) = x["at1"].is<float>() ? x["at1"].as<float>() : NAN;
+          id(ac_rt2) = x["at2"].is<float>() ? x["at2"].as<float>() : NAN;
+          id(ac_rt3) = x["at3"].is<float>() ? x["at3"].as<float>() : NAN;
+          id(ac_rt4) = x["at4"].is<float>() ? x["at4"].as<float>() : NAN;
+          // 各台空调「室内湿度」：优先 sensor.<dev>_indoor_humidity，回退 climate current_humidity；NAN=无值显示 --
+          id(ac_hum1) = x["ah1"].is<float>() ? x["ah1"].as<float>() : NAN;
+          id(ac_hum2) = x["ah2"].is<float>() ? x["ah2"].as<float>() : NAN;
+          id(ac_hum3) = x["ah3"].is<float>() ? x["ah3"].as<float>() : NAN;
+          id(ac_hum4) = x["ah4"].is<float>() ? x["ah4"].as<float>() : NAN;
+          // 各台空调设定温度（数据帧 tt1..tt4，climate temperature 属性）：NAN=无值
+          id(ac_tt1) = x["tt1"].is<float>() ? x["tt1"].as<float>() : NAN;
+          id(ac_tt2) = x["tt2"].is<float>() ? x["tt2"].as<float>() : NAN;
+          id(ac_tt3) = x["tt3"].is<float>() ? x["tt3"].as<float>() : NAN;
+          id(ac_tt4) = x["tt4"].is<float>() ? x["tt4"].as<float>() : NAN;
+          // 各台空调风速档（数据帧 af1..af4，climate fan_mode 属性映射）：0=静音 1=低 2=中 3=高；null/缺失=-1 未知
+          id(ac_fan1) = x["af1"].is<float>() ? (int) x["af1"].as<float>() : -1;
+          id(ac_fan2) = x["af2"].is<float>() ? (int) x["af2"].as<float>() : -1;
+          id(ac_fan3) = x["af3"].is<float>() ? (int) x["af3"].as<float>() : -1;
+          id(ac_fan4) = x["af4"].is<float>() ? (int) x["af4"].as<float>() : -1;
+          // 外部（APP/遥控器/语音）改温回灌：选中空调的设定温度变化时同步到三级页显示。
+          //   距上次屏内 ± 下发 ≥8s 才同步，避免屏上刚发的命令被旧帧回灌打架
+          if (millis() - id(hmp_climate_cmd_ms) > 8000) {
+            static const char* AE[4] = {"climate.ac_02", "climate.ac_01",
+                                        "climate.ac_03", "climate.ac_04"};
+            const float TT[4] = {id(ac_tt1), id(ac_tt2), id(ac_tt3), id(ac_tt4)};
+            for (int i = 0; i < 4; i++) {
+              if (id(hmp_target_entity) == AE[i] && std::isfinite(TT[i])) {
+                int v = (int) lroundf(TT[i]);
+                if (v >= 16 && v <= 30 && v != id(hmp_climate_temp)) {
+                  id(hmp_climate_temp) = v;
+                  if (id(climate_detail_page)->is_showing()) {
+                    lv_label_set_text_fmt(id(detail_climate_temp_num), "%d", id(hmp_climate_temp));
+                    id(hmp_climate_arc_sync).execute();
+                  }
+                }
+              }
+            }
+          }
+          // 外部（APP/遥控器/语音）改风速回灌：选中空调的风速档变化时同步到三级页风扇键。
+          //   距上次屏内风速下发 ≥8s 才同步，避免屏上刚发的档位被旧帧回灌打架；
+          //   屏端无风速乐观闸门（fan_refresh 每次全量重绘），直接刷新即可
+          if (millis() - id(hmp_ac_fan_cmd_ms) > 8000) {
+            static const char* AE[4] = {"climate.ac_02", "climate.ac_01",
+                                        "climate.ac_03", "climate.ac_04"};
+            const int AF[4] = {id(ac_fan1), id(ac_fan2), id(ac_fan3), id(ac_fan4)};
+            for (int i = 0; i < 4; i++) {
+              if (id(hmp_target_entity) == AE[i] && AF[i] >= 0 && AF[i] <= 3 && AF[i] != id(hmp_ac_fan)) {
+                id(hmp_ac_fan) = AF[i];
+                if (id(lvgl_ready)) id(hmp_ac_fan_refresh).execute();
+              }
+            }
+          }
+          // 各台空调提示音/屏显开关：数值则取（1/0），null/缺失则写 -1（未知，按默认样式）
+          id(ac_beep1) = x["ab1"].is<float>() ? (int) x["ab1"].as<float>() : -1;
+          id(ac_beep2) = x["ab2"].is<float>() ? (int) x["ab2"].as<float>() : -1;
+          id(ac_beep3) = x["ab3"].is<float>() ? (int) x["ab3"].as<float>() : -1;
+          id(ac_beep4) = x["ab4"].is<float>() ? (int) x["ab4"].as<float>() : -1;
+          id(ac_disp1) = x["ad1"].is<float>() ? (int) x["ad1"].as<float>() : -1;
+          id(ac_disp2) = x["ad2"].is<float>() ? (int) x["ad2"].as<float>() : -1;
+          id(ac_disp3) = x["ad3"].is<float>() ? (int) x["ad3"].as<float>() : -1;
+          id(ac_disp4) = x["ad4"].is<float>() ? (int) x["ad4"].as<float>() : -1;
+
+          // 概览页（移植家居页）字段
+          if (x["ov_stock_chg"].is<float>()) id(ov_stock_chg) = x["ov_stock_chg"].as<float>();
+          if (x["ov_family"].is<float>()) id(ov_family) = x["ov_family"].as<float>();
+          if (x["ov_guest"].is<float>()) id(ov_guest) = x["ov_guest"].as<float>();
+          if (x["ov_phone"].is<float>()) id(ov_phone) = x["ov_phone"].as<float>();
+          if (x["ov_voice"].is<float>()) id(ov_voice) = x["ov_voice"].as<float>();
+          if (x["ov_car_a"].is<float>()) id(ov_car_a) = x["ov_car_a"].as<float>();
+          if (x["ov_car_b"].is<float>()) id(ov_car_b) = x["ov_car_b"].as<float>();
+          if (x["ov_light_on"].is<float>()) id(ov_light_on) = x["ov_light_on"].as<float>();
+          if (x["ov_light_all"].is<float>()) id(ov_light_all) = x["ov_light_all"].as<float>();
+          if (x["ov_curtain_closed"].is<float>()) id(ov_curtain_closed) = x["ov_curtain_closed"].as<float>();
+          if (x["ov_curtain_all"].is<float>()) id(ov_curtain_all) = x["ov_curtain_all"].as<float>();
+          if (x["ov_climate_on"].is<float>()) id(ov_climate_on) = x["ov_climate_on"].as<float>();
+          if (x["ov_climate_all"].is<float>()) id(ov_climate_all) = x["ov_climate_all"].as<float>();
+          if (x["ov_appliance_on"].is<float>()) id(ov_appliance_on) = x["ov_appliance_on"].as<float>();
+          if (x["ov_appliance_all"].is<float>()) id(ov_appliance_all) = x["ov_appliance_all"].as<float>();
+          if (x["ov_voltage"].is<float>()) id(ov_voltage) = x["ov_voltage"].as<float>();
+          if (x["ov_water"].is<float>()) id(ov_water) = x["ov_water"].as<float>();
+          if (x["ov_gas"].is<float>()) id(ov_gas) = x["ov_gas"].as<float>();
+          if (x["ov_dev_a_online"].is<float>()) id(ov_dev_a_online) = x["ov_dev_a_online"].as<float>();
+          if (x["ov_dev_b_online"].is<float>()) id(ov_dev_b_online) = x["ov_dev_b_online"].as<float>();
+          if (x["ov_stock"].is<const char *>()) id(ov_stock) = x["ov_stock"].as<const char *>();
+          if (x["ov_mode"].is<const char *>()) id(ov_mode) = x["ov_mode"].as<const char *>();
+          if (x["ov_activity"].is<const char *>()) id(ov_activity) = x["ov_activity"].as<const char *>();
+          if (x["ov_mode_volume"].is<float>())     id(ov_mode_volume) = x["ov_mode_volume"].as<float>();
+          else                                     id(ov_mode_volume) = NAN;
+          if (x["ov_parking"].is<const char *>()) id(ov_parking) = x["ov_parking"].as<const char *>();
+          if (x["ov_dev_a_name"].is<const char *>()) id(ov_dev_a_name) = x["ov_dev_a_name"].as<const char *>();
+          if (x["ov_dev_b_name"].is<const char *>()) id(ov_dev_b_name) = x["ov_dev_b_name"].as<const char *>();
+          // ---- 网络/系统页扩展字段 ----
+          if (x["ov_server"].is<float>())  id(ov_server)  = x["ov_server"].as<float>();
+          if (x["ov_gateway"].is<float>()) id(ov_gateway) = x["ov_gateway"].as<float>();
+          if (x["ov_apc"].is<float>())     id(ov_apc)     = x["ov_apc"].as<float>();
+          if (x["ov_router"].is<float>())  id(ov_router)  = x["ov_router"].as<float>();
+          if (x["ov_asr"].is<float>())     id(ov_asr)     = x["ov_asr"].as<float>();
+          if (x["ov_ext_ip"].is<const char *>()) id(ov_ext_ip) = x["ov_ext_ip"].as<const char *>();
+          if (x["ov_wan_up"].is<float>())  id(ov_wan_up)  = x["ov_wan_up"].as<float>();
+          if (x["ov_net_up"].is<float>())  id(ov_net_up)  = x["ov_net_up"].as<float>();
+          if (x["ov_net_down"].is<float>()) id(ov_net_down) = x["ov_net_down"].as<float>();
+          if (x["ov_github"].is<float>())  id(ov_github)  = x["ov_github"].as<float>();
+          if (x["ov_nas_cpu"].is<float>()) id(ov_nas_cpu) = x["ov_nas_cpu"].as<float>();
+          if (x["ov_nas_mem"].is<float>()) id(ov_nas_mem) = x["ov_nas_mem"].as<float>();
+          if (x["ov_nas_up"].is<float>())  id(ov_nas_up)  = x["ov_nas_up"].as<float>();
+          if (x["ov_nas_down"].is<float>()) id(ov_nas_down) = x["ov_nas_down"].as<float>();
+          if (x["ov_fan1_rpm"].is<float>()) id(ov_fan1_rpm) = x["ov_fan1_rpm"].as<float>();
+          if (x["ov_fan2_rpm"].is<float>()) id(ov_fan2_rpm) = x["ov_fan2_rpm"].as<float>();
+          if (x["ov_fan1_pct"].is<float>()) id(ov_fan1_pct) = x["ov_fan1_pct"].as<float>();
+          if (x["ov_fan2_pct"].is<float>()) id(ov_fan2_pct) = x["ov_fan2_pct"].as<float>();
+          if (x["ov_tmp_front"].is<float>()) id(ov_tmp_front) = x["ov_tmp_front"].as<float>();
+          if (x["ov_tmp_back"].is<float>())  id(ov_tmp_back)  = x["ov_tmp_back"].as<float>();
+          // 三态字段：null（HA 侧实体缺失/未知）→ -1
+          id(ov_wan_st)  = x["ov_wan_st"].is<float>()  ? x["ov_wan_st"].as<float>()  : -1;
+          id(ov_proxy)   = x["ov_proxy"].is<float>()   ? x["ov_proxy"].as<float>()   : -1;
+          id(ov_fan_in)  = x["ov_fan_in"].is<float>()  ? x["ov_fan_in"].as<float>()  : -1;
+          id(ov_fan_out) = x["ov_fan_out"].is<float>() ? x["ov_fan_out"].as<float>() : -1;
+
+  on_message:
+    # ---------- 下行：通知（QoS1，不 retain）----------
+    # 载荷支持 JSON {title,message,ts}，也支持纯文本；入库走 8 槽环形缓冲
+    - topic: esphome/+/cmd/notify
+      qos: 1
+      then:
+        - lambda: |-
+            std::string nt, nm, target_mac;
+            uint32_t nts = 0;
+            bool parsed = false;
+            if (!x.empty() && x[0] == '{') {
+              parsed = esphome::json::parse_json(x, [&](JsonObject r) -> bool {
+                if (r["mac"].is<const char *>())     target_mac = r["mac"].as<const char *>();
+                if (r["title"].is<const char *>())   nt = r["title"].as<const char *>();
+                if (r["message"].is<const char *>()) nm = r["message"].as<const char *>();
+                if (!r["ts"].isNull()) {
+                  const unsigned long long raw = r["ts"].as<unsigned long long>();
+                  nts = static_cast<uint32_t>(raw > 100000000000ULL ? raw / 1000 : raw);
+                }
+                return true;
+              });
+            }
+            // R72：+ 独占一层通配订阅，必须带 mac 且与本机 NVS 编号一致才入列
+            if (target_mac.empty() || target_mac != hmp::mac6()) return;
+            if (!parsed || (nt.empty() && nm.empty())) { nt.clear(); nm = x; }
+            if (nt.empty() && nm.empty()) return;
+            ns_notify::push(nt, nm, nts);
+            ESP_LOGI("hmp_notify", "入列 共%d条 未读%d条", ns_notify::count, ns_notify::unread);
+        - script.execute: hmp_notify_refresh
+        # 唤醒方式关联「通知」实体动作：收到新通知且选中通知唤醒时，从熄屏/待机唤醒并展示通知页
+        - if:
+            condition:
+              lambda: 'return id(hmp_adopted) && id(hmp_wake_notify) && (id(hmp_screen_off) || id(hmp_standby));'
+            then:
+              - globals.set: {id: hmp_wake_suppress, value: 'false'}
+              - script.execute: wake_screen
+              - lvgl.page.show: notify_page
+
+    # 远程 ASR 入口：HA/NR 发指令原文（PAGE_HOME / LISTEN / SCREEN_SLEEP 等），
+    #   与串口共用 hmp_asr_dispatch（沿用 HPH 1.0 同款设计）
+    - topic: esphome/+/cmd/asr
+      qos: 1
+      then:
+        - lambda: |-
+            // R72：esphome/+/cmd/* 通配订阅，JSON 指令若带 mac 目标须与本机编号一致
+            if (!x.empty() && x[0] == '{') {
+              bool match = esphome::json::parse_json(x, [&](JsonObject r) -> bool {
+                return !r["mac"].is<const char *>() ||
+                       std::string(r["mac"].as<const char *>()) == hmp::mac6();
+              });
+              if (!match) return;
+            }
+        - if:
+            condition:
+              lambda: 'return id(hmp_adopted);'
+            then:
+              - script.execute:
+                  id: hmp_asr_dispatch
+                  asrtext: !lambda 'return x;'
+    # 远程提示音：payload 含 ding / notify / alarm，目前仅收录 ding.wav，一律响 ding
+    - topic: esphome/+/cmd/ack
+      qos: 1
+      then:
+        - lambda: |-
+            // R72：esphome/+/cmd/* 通配订阅，JSON 指令若带 mac 目标须与本机编号一致
+            if (!x.empty() && x[0] == '{') {
+              bool match = esphome::json::parse_json(x, [&](JsonObject r) -> bool {
+                return !r["mac"].is<const char *>() ||
+                       std::string(r["mac"].as<const char *>()) == hmp::mac6();
+              });
+              if (!match) return;
+            }
+        - script.execute:
+            id: hmp_play_ack
+            ack: !lambda 'return x;'
+
+# ==========================================================
+# 全局状态：UI 状态 + 下行数据帧落地 + 控件本地数值
+# ==========================================================
+globals:
+  # R68/R70：NVS 持久化的设备编号 = 本机硬件 MAC 后 6 位（小写十六进制），开机自动写入
+  #   决定热点名 HMP-LB01 Hotspot <mac6>、MQTT 设备名 HMP-LB01 MQTT <mac6> 与 MQTT 主题根
+  - id: hmp_dev_mac6
+    type: std::string
+    restore_value: true
+    initial_value: '""'
+  # R70：NVS 持久化的完整 MAC（XX:XX:XX:XX:XX:XX），开机自动写入，引导页末行显示
+  - id: hmp_dev_mac
+    type: std::string
+    restore_value: true
+    initial_value: '""'
+  # 页面可见性标记（参照 hmp hmp_current_page）：各页 on_load 设自己的编号，
+  #   离开时由目标页 on_load 覆盖；重 interval（10s/2s）据此跳过后台页刷新，
+  #   释放主循环 → 触摸采样与切页响应更快。255 = 不在任何重刷新页（哨兵）。
+  #   1=dashboard 2=network 3=system 4=music 5=overview
+  - id: hmp_current_page
+    type: uint8_t
+    restore_value: false
+    initial_value: '255'
+  - id: lvgl_ready
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: hmp_touch_active
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  # WiFi 连接状态（首页 WIFI 图标联动）
+  - id: hmp_wifi_connected
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  # 顶栏天气中文（固件侧兜底映射，避免 HA 未重载时显示英文 cloudy）
+  - id: hmp_weather_cn
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: hmp_screen_off
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: hmp_standby
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: hmp_standby_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  # 待机前所在页指针（唤醒后回到原页面，不强制回首页）
+  - id: hmp_prev_screen
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: hmp_saved_brightness
+    type: float
+    restore_value: false
+    initial_value: '1.00'
+  - id: hmp_last_touch_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: hmp_hold_until
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  # 触摸唤醒抑制：熄屏时 LVGL pause 吞掉点击；点亮那一按抬手前不 resume，
+  # 避免按下→抬起被 LVGL 当成一次点击（误触返回键就表现为"待机后回家居页"）。
+  - id: hmp_wake_suppress
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: hmp_data_last_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  # 环境页（下行数据帧）
+  - id: env_temp_in
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: env_humidity
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: env_pm25
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: env_temp_out
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: env_weather_temp
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: env_energy
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: env_online
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: env_weather
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: st_scene
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: sc_motion_on
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: sc_tv
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: st_light_on
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: st_cover_pos
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: st_climate_temp
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: st_climate_mode
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  # 二三级图标状态（灯/帘/空调逐台，HA 数据帧下发 1=开 0=关）
+  - id: dev_l1
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_l2
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_l3
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_l4
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_l5
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_l6
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_c1
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_c2
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_c3
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_c4
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_c5
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_c6
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_a1
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_a2
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_a3
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: dev_a4
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  # 空调运行模式码（数据帧 am1..am4，按 dev_a1..4 实体顺序）：0=off 1=cool 2=heat 3=其他 -1=未知
+  - id: ac_md1
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: ac_md2
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: ac_md3
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: ac_md4
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  # 空调自带室温（数据帧 at1..at4，climate current_temperature 属性；NAN=无值显示 --）
+  - id: ac_rt1
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ac_rt2
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ac_rt3
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ac_rt4
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  # 空调自带湿度（数据帧 ah1..ah4，sensor.<dev>_indoor_humidity / climate current_humidity；NAN=无值显示 --）
+  - id: ac_hum1
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ac_hum2
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ac_hum3
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ac_hum4
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  # 空调设定温度（数据帧 tt1..tt4，climate temperature 属性；NAN=无值）：外部改温回灌用
+  - id: ac_tt1
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ac_tt2
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ac_tt3
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ac_tt4
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  # 空调提示音/屏显开关（数据帧 ab1..ab4 / ad1..ad4，按 dev_a1..4 实体顺序）：
+  #   1=on 0=off -1=未知；三级页右下双键据此高亮
+  - id: ac_beep1
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: ac_beep2
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: ac_beep3
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: ac_beep4
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: ac_disp1
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: ac_disp2
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: ac_disp3
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: ac_disp4
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  # 空调风速档（数据帧 af1..af4，climate fan_mode 属性映射）：0=静音 1=低 2=中 3=高 -1=未知(auto)；外部改风速回灌用
+  - id: ac_fan1
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: ac_fan2
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: ac_fan3
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  - id: ac_fan4
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  # 空调风速档（三级页显示值，按选中空调取自 ac_fanN）：0=静音 1=低档 2=中档 3=高档；按键按 静音→低→中→高 循环，初始静音
+  - id: hmp_ac_fan
+    type: int
+    restore_value: false
+    initial_value: '0'
+  # 灯光二级房间卡长按标志：on_press 清零、on_long_press 置位、on_click 据此跳过切页
+  # （LVGL 长按释放后仍会触发 on_click，必须拦截，否则长按关灯会误入三级页）
+  # 阳台晾衣架短按三步循环：-1=待机(未操作) 0=上升 1=下降 2=暂停
+  # 图标/配色随该值即时反馈（见 page_light.yaml 的 hmp_balcony_refresh）
+  - id: hmp_airer_step
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  # 三级页当前选中的设备（二级列表点选时写入，三级页据此发 state/set）
+  - id: hmp_target_entity
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: hmp_target_name
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  # 三级页各自的当前房间名（避免灯光/窗帘/空调互相串用 hmp_target_name 导致标题错位）
+  - id: hmp_light_room
+    type: std::string
+    restore_value: false
+    initial_value: '"客厅"'
+  - id: hmp_curtain_room
+    type: std::string
+    restore_value: false
+    initial_value: '"餐厅窗帘"'
+  - id: hmp_climate_room
+    type: std::string
+    restore_value: false
+    initial_value: '"客厅空调"'
+  # 灯光三级页：当前房间灯格子表（二级点选时由 hmp_light_fill_room 填充）
+  # 每格 1-2 盏灯：e2 为空表示单灯；i1/i2 是 hmp_lg 里的状态下标（i2<0 表示单灯）
+  - id: hmp_cell_cnt
+    type: int
+    restore_value: false
+    initial_value: '0'
+  - id: hmp_cell_names
+    type: 'std::vector<std::string>'
+    restore_value: false
+    initial_value: 'std::vector<std::string>()'
+  - id: hmp_cell_e1
+    type: 'std::vector<std::string>'
+    restore_value: false
+    initial_value: 'std::vector<std::string>()'
+  - id: hmp_cell_e2
+    type: 'std::vector<std::string>'
+    restore_value: false
+    initial_value: 'std::vector<std::string>()'
+  - id: hmp_cell_i1
+    type: 'std::vector<int>'
+    restore_value: false
+    initial_value: 'std::vector<int>()'
+  - id: hmp_cell_i2
+    type: 'std::vector<int>'
+    restore_value: false
+    initial_value: 'std::vector<int>()'
+  - id: hmp_cell_icons
+    type: 'std::vector<std::string>'
+    restore_value: false
+    initial_value: 'std::vector<std::string>()'
+  # 27 盏灯的开/关状态（下行数据帧 lg0..lg26，顺序与 hmp_light_fill_room 表一致）
+  - id: hmp_lg
+    type: 'std::vector<float>'
+    restore_value: false
+    initial_value: 'std::vector<float>(27, 0.0f)'
+  # 当前进入的窗帘在 dev_c1..dev_c6 里的下标（0-based，-1=未选）
+  # 二级卡顺序与 dev_c 槽位不一致，点卡时按实体写入正确下标，详见 page_curtain
+  - id: hmp_target_idx
+    type: int
+    restore_value: false
+    initial_value: '-1'
+  # 窗帘命令态：opening / closing / stopped，空串=无进行中命令（15 秒后自动回落）
+  - id: hmp_curtain_cmd
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: hmp_curtain_cmd_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: hmp_climate_temp
+    type: int
+    restore_value: false
+    initial_value: '26'
+  # 空调圆弧滑块静默同步标记：程序写 lv_arc_set_value 时不触发 on_value 重复下发
+  - id: hmp_arc_silent
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  # 最近一次屏内空调 ± 下发的 millis() 时间戳：0=从未下发；回灌同步的 8s 宽限用
+  - id: hmp_climate_cmd_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  # 最近一次屏内风速键下发的 millis() 时间戳：外部改风速回灌的 8s 宽限用
+  - id: hmp_ac_fan_cmd_ms
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: hmp_media_volume
+    type: int
+    restore_value: false
+    initial_value: '50'
+  # 音乐播放状态（下行数据帧回灌）— 播放器1 esplayer_main
+  - id: media_state
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: media_title
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  # 播放器2 hifi_usb_audio（音响页）：状态/曲名/音量/排插电源
+  - id: media2_state
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: media2_title
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: hmp_media2_volume
+    type: int
+    restore_value: false
+    initial_value: '50'
+  - id: media2_power
+    type: int
+    restore_value: false
+    initial_value: '0'
+  # 音乐页 Zone 与播控状态（参照 HCP：客厅绿 0x59D98B / 书房粉 0xFF7EB3）
+  - id: hmp_media_zone
+    type: int
+    restore_value: false
+    initial_value: '0'
+  - id: hmp_media_mute_l
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: hmp_media_mute_r
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: hmp_media_repeat
+    type: std::string
+    restore_value: false
+    initial_value: '"off"'
+  - id: hmp_media_shuffle
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: hmp_media_pwr_state
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: hmp_media_pos
+    type: float
+    restore_value: false
+    initial_value: '0.0f'
+  # 概览页（家居页移植）下行数据帧字段，占位实体取不到值时保持 NAN / 空串
+  - id: ov_stock_chg
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_family
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_guest
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_phone
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_voice
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_car_a
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_car_b
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_light_on
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_light_all
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_curtain_closed
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_curtain_all
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_climate_on
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_climate_all
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_appliance_on
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_appliance_all
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_voltage
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_water
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_gas
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_dev_a_online
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_dev_b_online
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_stock
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: ov_mode
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: ov_activity
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  # 居家模式音量百分比（对齐 hmp mode_volume；NAN=无数据，UI 不显示该段）
+  - id: ov_mode_volume
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_parking
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: ov_dev_a_name
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: ov_dev_b_name
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  # ---- 网络/系统页扩展字段（数据帧下发；三态字段 null → -1 未知）----
+  # 五格在线数：主机 / 网关 / 无线 / 路由 / 语音（tplink_guard 统计）
+  - id: ov_server
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_gateway
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_apc
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_router
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_asr
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  # 语音识别指令文本（HA 实体 sensor.ha_mobile_panel_mqtt_asr_cmd + 本机 ASR 串口同步）
+  - id: hmp_asr_cmd_text
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  # WAN：外网 IP（字符串）/ 已连接时长（秒）/ 状态（-1 未知 0 断开 1 连通）
+  - id: ov_ext_ip
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: ov_wan_up
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_wan_st
+    type: float
+    restore_value: false
+    initial_value: '-1'
+  # 网络运行：上传/下载（KiB/s 透传） / 代理在线（-1/0/1） / GitHub 延迟（ms）
+  - id: ov_net_up
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_net_down
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_proxy
+    type: float
+    restore_value: false
+    initial_value: '-1'
+  - id: ov_github
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  # NAS：CPU% / 内存% / 上传下载（B/s，屏上自适应单位）
+  - id: ov_nas_cpu
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_nas_mem
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_nas_up
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_nas_down
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  # 风扇：前/后扇转速与百分比 / 前/后温度 / 进/出扇开关（-1 未知）
+  - id: ov_fan1_rpm
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_fan2_rpm
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_fan1_pct
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_fan2_pct
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_tmp_front
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_tmp_back
+    type: float
+    restore_value: false
+    initial_value: 'NAN'
+  - id: ov_fan_in
+    type: float
+    restore_value: false
+    initial_value: '-1'
+  - id: ov_fan_out
+    type: float
+    restore_value: false
+    initial_value: '-1'
+# ===== TTS 播报音频链路：HSR MAX98357A（I2S 数字功放，SD=GPIO21 空闲自动关）=====
+#   ID 沿用 HMP 2.0.0 的 hmp_* 命名，使 UI 与 hmp_play_ack / hmp_apply_alert_volume 原样可用；
+#   硬件引脚与参数完全取自 HSR 实机验证配置（无 ES8311 / 无 GPIO1 功放使能脚）。
+#   ★ MAX98357A 的 SD 脚必须显式拉高才有声（见下方 switch.hmp_amp_sd 与 1s 巡检），
+#     均取自 HSR 实机已验证方案：短提示音由 hmp_play_ack 主动开 SD，媒体/播报由 1s 巡检接管。
+i2s_audio:
+  - id: hmp_i2s_bus
+    i2s_lrclk_pin: GPIO40
+    i2s_bclk_pin: GPIO39
+
+speaker:
+  - platform: i2s_audio
+    id: hmp_spk_out
+    i2s_audio_id: hmp_i2s_bus
+    i2s_dout_pin: GPIO41
+    dac_type: external
+    sample_rate: 48000
+    bits_per_sample: 16bit
+    channel: mono
+    buffer_duration: 300ms
+    timeout: 500ms
+  # mixer：媒体与播报两条流水线合成一路送同一个喇叭（ESPHome 不允许两条 pipeline 指向同一 speaker）
+  - platform: mixer
+    id: hmp_spk_mix
+    output_speaker: hmp_spk_out
+    task_stack_in_psram: true
+    source_speakers:
+      - id: hmp_spk_media_in        # TTS / 音乐 / play_media
+      - id: hmp_spk_announce_in     # 提示音 / 紧急播报
+
+media_player:
+  - platform: speaker
+    id: hmp_speaker_media
+    name: "Speaker"
+    icon: mdi:speaker
+    announcement_pipeline:
+      speaker: hmp_spk_announce_in
+      format: FLAC
+      sample_rate: 48000
+      num_channels: 1
+    media_pipeline:
+      speaker: hmp_spk_media_in
+      format: FLAC
+      sample_rate: 48000
+      num_channels: 1
+    buffer_size: 120000
+    task_stack_in_psram: true
+    volume_initial: 0.75
+    volume_max: 100%
+    # HA 侧调 media_player 音量 → 回灌屏上系统音量滑块（与 hmp_apply_alert_volume 构成双向同步）
+    on_state:
+      - lambda: |-
+          int v = (int) roundf(id(hmp_speaker_media).volume * 100.0f);
+          if (v < 0) v = 0;
+          if (v > 100) v = 100;
+          if (v == id(hmp_alert_vol)) return;
+          id(hmp_alert_vol) = v;
+          global_preferences->sync();
+          if (id(lvgl_ready)) {
+            lv_slider_set_value(id(sound_vol_slider), v, LV_ANIM_OFF);
+            char b[16]; snprintf(b, sizeof(b), "%d%%", v);
+            lv_label_set_text(id(sound_vol_val), b);
+          }
+    # 本地提示音（音源沿用 HMP 2.0.0，已垫 150ms 静音，与 W 盘共享音源隔离）
+    files:
+      - id: snd_ding
+        file: ha_mobile_panel_lb01/sounds/hmp_ding.wav
+      - id: snd_notify
+        file: ha_mobile_panel_lb01/sounds/hmp_notify.wav
+      - id: snd_alarm
+        file: ha_mobile_panel_lb01/sounds/hmp_alarm.wav
+
+# ==========================================================
+# ASR-PRO 语音模块（天问核心板，沿用 HSR 实机接线 GPIO17/18）
+#   PB5(串口0 TX) → GPIO17 / PB6(串口0 RX) ← GPIO18 / 共地 / 5V
+#   波特率 115200，天问Block 串口输出需设为 115200、指令以 \r 结尾
+#   uart_read_line_sensor 按行收指令；接线与指令表见 docs/hardware.md
+# ==========================================================
+uart:
+  - id: asr_uart
+    rx_pin: GPIO17        # ← ASR-PRO TX
+    tx_pin: GPIO18        # → ASR-PRO RX
+    baud_rate: 115200
+    parity: NONE
+    stop_bits: 1
+
+sensor:
+  - platform: debug
+    loop_time:
+      id: hmp_loop_time
+      name: "Loop Time"
+  - platform: uptime
+    id: hmp_uptime
+    name: "Uptime"
+    unit_of_measurement: "s"
+    update_interval: 30s
+  - platform: wifi_signal
+    id: hmp_wifi_rssi
+    name: "WiFi RSSI"
+    update_interval: 36s
+  - platform: adc
+    pin: GPIO4            # HSR 实机：100k/100k 分压中点（ADC1，避开 ADC2 与 WiFi 冲突）
+    id: hmp_battery_v
+    name: "Battery Voltage"
+    icon: mdi:battery
+    unit_of_measurement: "V"
+    device_class: voltage
+    state_class: measurement
+    update_interval: 33s
+    attenuation: 12db
+    accuracy_decimals: 2
+    filters:
+      - multiply: 2.0     # 还原 1/2 分压
+      - sliding_window_moving_average: { window_size: 5, send_every: 1 }
+
+text_sensor:
+  # 上一次复位原因：自发重启排查用（brownout/看门狗/软件 panic 各有专属值）
+  #   注意它在启动时读出的是「上一次」的复位原因，重启后才反映崩溃原因
+  - platform: debug
+    reset_reason:
+      id: hmp_reset_reason
+      name: "Last Reset Reason"
+      icon: mdi:restart-alert
+      # 复位原因同步发布到 MQTT（retain），未接 Native API 也能在 HA/MQTT 中查到上次重启原因
+      on_value:
+        then:
+          - mqtt.publish:
+              topic: !lambda 'return hmp::mqtt_topic("state/reset_reason");'
+              payload: !lambda 'return x;'
+              retain: true
+              qos: 1
+  - platform: wifi_info
+    ip_address:
+      id: hmp_wifi_ip
+      name: "IP Address"
+    mac_address:
+      name: "MAC Address"
+    ssid:
+      id: hmp_wifi_ssid
+      name: "WiFi SSID"
+    bssid:
+      name: "WiFi BSSID"
+  # ASR-PRO 串口指令（按行收，\r 行尾）。internal 不走 Native API；
+  #   指令统一发 MQTT esphome/ha-mobile-panel-lb01/asr，HA 侧建 MQTT 实体
+  #   sensor.ha_mobile_panel_mqtt_asr_cmd，NR / 自动化只订阅这一个数据源（与 HPH 1.0 一致）
+  - platform: uart_read_line_sensor
+    id: hmp_asr_cmd
+    name: "ASR CMD"
+    icon: mdi:account-voice
+    internal: true
+    uart_id: asr_uart
+    # 不过滤：asrpro:idle / asrpro:listening / 真实指令全进调度，匹配不上的行被忽略
+    on_value:
+      then:
+        - if:
+            condition:
+              lambda: 'return id(hmp_adopted);'
+            then:
+              - script.execute:
+                  id: hmp_asr_dispatch
+                  asrtext: !lambda 'return x;'
+
+# 本机设置实体：仅固件内部使用，不再暴露到 HA（设置统一在屏侧「设置」页修改）
+number:
+  - platform: template
+    id: hmp_brightness_num
+    internal: true
+    name: "Brightness"
+    icon: mdi:brightness-percent
+    min_value: 10
+    max_value: 100
+    step: 5
+    initial_value: 100
+    optimistic: true
+    unit_of_measurement: "%"
+    set_action:
+      - lambda: |-
+          // 与设置页亮度滑块双向同步；夜间模式降亮统一由 hmp_apply_brightness 计算
+          id(hmp_brightness) = (int) lroundf(x);
+          id(hmp_settings_refresh).execute();
+      - script.execute: hmp_apply_brightness
+  - platform: template
+    id: hmp_sleep_timeout_num
+    internal: true
+    name: "Sleep Timeout"
+    icon: mdi:timer-outline
+    min_value: 15
+    max_value: 300
+    step: 5
+    initial_value: 60
+    optimistic: true
+    unit_of_measurement: "s"
+
+button:
+  # 软件重启：板载 RST 与屏幕 RST 共用 EN，按 RST 会让屏幕被复位但供电仍在而黑屏；
+  #   软件重启不拉低 EN，屏幕靠 init_sequence 双软复位正常点亮，不用拆机断电。
+  #   唯一重启实体（原 cfg_v2 的 HMP Restart 与其完全等价，已合并到这里）
+  - platform: restart
+    name: "Restart"
+    id: sys_restart
+    icon: mdi:restart
+    entity_category: config
+  # 恢复出厂（与 HCP 同款）：清空 NVS（WiFi 凭证、HA 采用标记、主题/亮度等全部偏好），
+  #   重启后回到首次接入引导页。HA 设备页仅保留 Restart 与 Factory Reset 两个按钮。
+  - platform: factory_reset
+    name: "Factory Reset"
+    id: sys_factory_reset
+    icon: mdi:restore
+    entity_category: config
+
+switch:
+  # MAX98357A 功放 SD 脚（低=关断，高=使能）。ESPHome i2s_audio speaker 不管理 SD，
+  # 必须由开关显式控制，否则「media_player 显示播放中、喇叭却完全没声」。
+  - platform: gpio
+    id: hmp_amp_sd
+    internal: true
+    pin: GPIO21
+    restore_mode: ALWAYS_OFF
+
+  - platform: template
+    id: hmp_auto_sleep_sw
+    internal: true
+    name: "Auto Sleep"
+    icon: mdi:sleep
+    optimistic: true
+    # 默认打开且重启保持（不写 restore_mode 时 template switch 重启一律回 OFF）
+    restore_mode: ALWAYS_ON
+interval:
+  # 心跳：30s 无消息即判离线（HA 侧 online 包据此刷新）
+  #   固定 payload=1，纯心跳脉冲；内存观察走 debug sensor 的 Free Heap 实体
+  - interval: 30s
+    then:
+      - mqtt.publish:
+          topic: !lambda 'return hmp::mqtt_topic("state/heartbeat");'
+          qos: 1
+          payload: "1"
+  # 功放 SD 脚自动管理（HSR 实机验证方案）：speaker.is_running() 为真时拉高，停播 3s 后拉低。
+  #   只用开关实际状态作为事实源，避免 static bool 与真实状态脱节导致下一首歌无声。
+  - interval: 1s
+    then:
+      - lambda: |-
+          static uint32_t amp_idle_ms = 0;
+          const bool busy = id(hmp_spk_out).is_running();
+          const bool sd_on = id(hmp_amp_sd).state;
+          if (busy) {
+            amp_idle_ms = 0;
+            if (!sd_on) id(hmp_amp_sd).turn_on();
+          } else if (sd_on) {
+            if (amp_idle_ms == 0) {
+              amp_idle_ms = millis();
+            } else if (millis() - amp_idle_ms > 3000) {
+              id(hmp_amp_sd).turn_off();
+              amp_idle_ms = 0;
+            }
+          }
+
+script:
+  # 统一的上行控制请求出口：UI 按钮只需传 entity / service / data
+  # 载荷 {"entity":"light.ke_ting","service":"light/toggle","data":{}}
+  # HA 侧 ha/hmp_control_bridge.yaml 订阅并做服务与实体白名单校验
+  - id: hmp_set
+    parameters:
+      entity: string
+      service: string
+      data: string
+    then:
+      - mqtt.publish:
+          topic: !lambda 'return hmp::mqtt_topic("state/set");'
+          qos: 1
+          payload: !lambda |-
+            char b[320];
+            snprintf(b, sizeof(b),
+                     "{\"entity\":\"%s\",\"service\":\"%s\",\"data\":%s}",
+                     entity.c_str(), service.c_str(), data.c_str());
+            return std::string(b);
+
+  # 进入待机 / 屏保画面：保持系统亮度显示 env_page（三种样式），不暂停 LVGL
+  - id: enter_standby
+    mode: single
+    then:
+      - lambda: |-
+          // R42：记录待机前所在页（唤醒后回到原页面）。环境页本身/取不到时兜底为首页，
+          //   避免把 env_page 存成「上一页」导致唤醒后又回到屏保（屏保画面卡死不动）。
+          auto *disp = lv_display_get_default();
+          uint32_t cur = 0;
+          if (disp != nullptr) {
+            lv_obj_t *scr = lv_display_get_screen_active(disp);
+            if (scr != nullptr && scr != id(env_page)->obj) cur = (uint32_t) (uintptr_t) scr;
+          }
+          if (cur == 0) cur = (uint32_t) (uintptr_t) id(home_page)->obj;
+          id(hmp_prev_screen) = cur;
+          id(hmp_standby) = true;
+          id(hmp_standby_ms) = millis();
+          // R42 用户要求：待机屏保不压暗背光，保持系统当前亮度（不再乘 25%）
+      - script.execute: hmp_apply_wallpaper
+      - script.execute: hmp_apply_theme
+      - script.execute: hmp_apply_cards
+      - if:
+          condition:
+            lambda: 'return id(hmp_adopted);'
+          then:
+            - lvgl.page.show: env_page
+            - script.execute: hmp_standby_refresh
+
+  - id: sleep_screen
+    mode: single
+    then:
+      - lambda: |-
+          // hmp_saved_brightness 由 hmp_apply_brightness 维护（含夜间系数），待机不再改动背光，
+          // 仅在真正熄屏时关背光、唤醒时按 hmp_saved_brightness 恢复。
+          id(hmp_standby) = false;
+          id(hmp_screen_off) = true;
+      # 熄屏时暂停 LVGL 输入：touch_pressed_ = !is_paused() && 有触点 → 恒 false，
+      # 点亮那一按不会产生 press/click（on_touch 唤醒回调不受影响，仍能点亮）
+      - lvgl.pause:
+      - light.turn_off: lcd_backlight
+
+  - id: wake_screen
+    mode: single
+    then:
+      - lambda: |-
+          uint32_t hold = 15000;
+          const uint32_t tmo = (uint32_t) (id(hmp_sleep_timeout_num).state * 1000.0f);
+          if (tmo > 0 && tmo < hold) hold = tmo;
+          id(hmp_hold_until) = millis() + hold;
+          const uint32_t prev = id(hmp_prev_screen);
+          id(hmp_prev_screen) = 0;
+          id(hmp_standby) = false;
+          id(hmp_screen_off) = false;
+          id(hmp_last_touch_ms) = millis();
+          // R42：上一页无效/就是 env_page 时兜底回首页，保证唤醒一定离开屏保页
+          lv_obj_t *scr = (lv_obj_t *) (uintptr_t) prev;
+          if (prev == 0 || scr == id(env_page)->obj) scr = id(home_page)->obj;
+          if (scr != nullptr) lv_screen_load(scr);
+      - light.turn_on:
+          id: lcd_backlight
+          brightness: !lambda 'return id(hmp_saved_brightness);'
+      # 触摸唤醒：保持 LVGL 暂停，等 on_release 抬手后再恢复，避免同一次按压产生点击。
+      # 远程唤醒（MQTT/ASR，wake_suppress=false）：立即恢复 LVGL 输入。
+      - if:
+          condition:
+            lambda: 'return !id(hmp_wake_suppress);'
+          then:
+            - lvgl.resume:
+
+  # R44：系统音量滑块 → 本机扬声器实际增益（提示音/播报统一走 hmp_speaker_media）。
+  #   原先 hmp_alert_vol 只被 UI 显示读取，从未下发给 media_player，滑块拖了没有声音变化。
+  - id: hmp_apply_alert_volume
+    then:
+      - lambda: |-
+          int v = id(hmp_alert_vol);
+          if (v < 0) v = 0;
+          if (v > 100) v = 100;
+          // 不用 static 记忆上次值：HA 侧改音量时 on_state 会回灌 hmp_alert_vol，
+          // 静态缓存会与之脱节，导致滑块拖回旧值时不下发。直接每次按当前值下发即可。
+          auto call = id(hmp_speaker_media).make_call();
+          call.set_volume((float) v / 100.0f);
+          call.perform();
+
+  # 本地提示音播报（对齐 hmp hmp_play_ack 三载荷）：HA 发 ${topic_cmd}/ack，
+  #   payload: ding / notify / alarm（含即匹配，其它值按 ding）
+  #   走 announcement 管线（不打断媒体播放）；音源已垫 150ms 静音，
+  #   落在功放开启窗口（80~100ms）之后，短音不会漏响
+  - id: hmp_play_ack
+    mode: restart
+    parameters:
+      ack: string
+    then:
+      # 设置页声音开关 + 静音总闸生效：R46 起通知/警报走独立的 hmp_notify_sound，
+      #   语音识别(asr)走 hmp_voice_sound，触摸提示走 hmp_touch_sound
+      #   短提示音 0.27~0.72s 短于 1s 功放巡检，先主动拉高 MAX98357A SD 脚再播
+      - lambda: |-
+          const bool want = !id(hmp_mute) && (
+            (id(hmp_notify_sound) && (ack.find("notify") != std::string::npos || ack.find("alarm") != std::string::npos)) ||
+            (id(hmp_voice_sound) && ack.find("asr") != std::string::npos) ||
+            (id(hmp_touch_sound) && ack.find("notify") == std::string::npos && ack.find("alarm") == std::string::npos && ack.find("asr") == std::string::npos)
+          );
+          if (want) id(hmp_amp_sd).turn_on();
+      - if:
+          condition:
+            lambda: 'return !id(hmp_mute) && id(hmp_notify_sound) && ack.find("notify") != std::string::npos;'
+          then:
+            - media_player.speaker.play_on_device_media_file:
+                media_file: snd_notify
+                announcement: true
+      - if:
+          condition:
+            lambda: 'return !id(hmp_mute) && id(hmp_notify_sound) && ack.find("alarm") != std::string::npos;'
+          then:
+            - media_player.speaker.play_on_device_media_file:
+                media_file: snd_alarm
+                announcement: true
+      - if:
+          condition:
+            lambda: 'return !id(hmp_mute) && id(hmp_voice_sound) && ack.find("asr") != std::string::npos;'
+          then:
+            - media_player.speaker.play_on_device_media_file:
+                media_file: snd_ding
+                announcement: true
+      - if:
+          condition:
+            lambda: 'return !id(hmp_mute) && id(hmp_touch_sound) && ack.find("notify") == std::string::npos && ack.find("alarm") == std::string::npos && ack.find("asr") == std::string::npos;'
+          then:
+            - media_player.speaker.play_on_device_media_file:
+                media_file: snd_ding
+                announcement: true
+      # 等播报结束再关 SD（关闭前确认喇叭空闲，避免掐断正在播放的媒体；1s 巡检接管后续）
+      - delay: 1s
+      - if:
+          condition:
+            lambda: 'return !id(hmp_spk_out).is_running();'
+          then:
+            - switch.turn_off: hmp_amp_sd
+
+  # ASR 指令统一调度：串口 ASR-PRO 与 MQTT cmd/asr 远程入口共用同一套逻辑（移植自 HPH 1.0）
+  #   全量上报 MQTT esphome/ha-mobile-panel-lb01/asr；PAGE_* 切页（熄屏先唤醒）；SCREEN_SLEEP 熄屏
+  - id: hmp_asr_dispatch
+    mode: restart
+    parameters:
+      asrtext: string
+    then:
+      # --- 全量上报 MQTT（不滤行，ASR CMD 实体完整呈现交互过程，与 HPH 1.0 一致）---
+      - if:
+          condition:
+            lambda: 'return asrtext.find_first_not_of(" \r\n\t") != std::string::npos;'
+          then:
+            - lambda: 'id(hmp_asr_cmd_text) = asrtext;'
+            - mqtt.publish:
+                topic: !lambda 'return hmp::mqtt_topic("asr");'
+                payload: !lambda 'return asrtext;'
+                qos: 1
+                retain: true   # HA 重启后重新订阅可回放最后状态，不再显示未知
+      # --- 反馈音：非 idle 行都嘀一声（复刻 hmp「每条指令都嘀」，2026-12-03）---
+      #   idle 是 ASR-PRO 的空闲行，静默；其余行（listening/真实指令/远程指令）均响 ding
+      - if:
+          condition:
+            lambda: 'return asrtext.find("idle") == std::string::npos && asrtext.find_first_not_of(" \r\n\t") != std::string::npos;'
+          then:
+            - script.execute:
+                id: hmp_play_ack
+                ack: 'asr'
+      # --- 唤醒词：点亮屏幕（兼容 asrpro:listening 与 LISTEN）---
+      #   ding 已由上面的「非 idle 行统一反馈」处理，这里只负责亮屏
+      - if:
+          condition:
+            lambda: 'return id(hmp_wake_voice) && (asrtext == "LISTEN" || asrtext.find("LISTEN") != std::string::npos || asrtext.find("listening") != std::string::npos);'
+          then:
+            - if:
+                condition:
+                  lambda: 'return (id(hmp_screen_off) || id(hmp_standby)) && id(lvgl_ready);'
+                then:
+                  - script.execute: wake_screen
+      # --- 切页（熄屏时先唤醒再切）---
+      - if:
+          condition:
+            lambda: 'return asrtext == "PAGE_HOME";'
+          then:
+            - if:
+                condition:
+                  lambda: 'return (id(hmp_screen_off) || id(hmp_standby)) && id(lvgl_ready);'
+                then:
+                  - script.execute: wake_screen
+            - if:
+                condition:
+                  lambda: 'return id(lvgl_ready);'
+                then:
+                  - lvgl.page.show: home_page
+      - if:
+          condition:
+            lambda: 'return asrtext == "PAGE_SCENE";'
+          then:
+            - if:
+                condition:
+                  lambda: 'return (id(hmp_screen_off) || id(hmp_standby)) && id(lvgl_ready);'
+                then:
+                  - script.execute: wake_screen
+            - if:
+                condition:
+                  lambda: 'return id(lvgl_ready);'
+                then:
+                  - lvgl.page.show: scene_page
+      - if:
+          condition:
+            lambda: 'return asrtext == "PAGE_LIGHT";'
+          then:
+            - if:
+                condition:
+                  lambda: 'return (id(hmp_screen_off) || id(hmp_standby)) && id(lvgl_ready);'
+                then:
+                  - script.execute: wake_screen
+            - if:
+                condition:
+                  lambda: 'return id(lvgl_ready);'
+                then:
+                  - lvgl.page.show: light_page
+      - if:
+          condition:
+            lambda: 'return asrtext == "PAGE_CURTAIN";'
+          then:
+            - if:
+                condition:
+                  lambda: 'return (id(hmp_screen_off) || id(hmp_standby)) && id(lvgl_ready);'
+                then:
+                  - script.execute: wake_screen
+            - if:
+                condition:
+                  lambda: 'return id(lvgl_ready);'
+                then:
+                  - lvgl.page.show: curtain_page
+      - if:
+          condition:
+            lambda: 'return asrtext == "PAGE_CLIMATE";'
+          then:
+            - if:
+                condition:
+                  lambda: 'return (id(hmp_screen_off) || id(hmp_standby)) && id(lvgl_ready);'
+                then:
+                  - script.execute: wake_screen
+            - if:
+                condition:
+                  lambda: 'return id(lvgl_ready);'
+                then:
+                  - lvgl.page.show: climate_detail_page
+      - if:
+          condition:
+            lambda: 'return asrtext == "PAGE_MUSIC";'
+          then:
+            - if:
+                condition:
+                  lambda: 'return (id(hmp_screen_off) || id(hmp_standby)) && id(lvgl_ready);'
+                then:
+                  - script.execute: wake_screen
+            - if:
+                condition:
+                  lambda: 'return id(lvgl_ready);'
+                then:
+                  - lvgl.page.show: music_page
+      - if:
+          condition:
+            lambda: 'return asrtext == "PAGE_OVERVIEW" || asrtext == "PAGE_DASH";'
+          then:
+            - if:
+                condition:
+                  lambda: 'return (id(hmp_screen_off) || id(hmp_standby)) && id(lvgl_ready);'
+                then:
+                  - script.execute: wake_screen
+            - if:
+                condition:
+                  lambda: 'return id(lvgl_ready);'
+                then:
+                  - lvgl.page.show: home_page
+      - if:
+          condition:
+            lambda: 'return asrtext == "PAGE_NET";'
+          then:
+            - if:
+                condition:
+                  lambda: 'return (id(hmp_screen_off) || id(hmp_standby)) && id(lvgl_ready);'
+                then:
+                  - script.execute: wake_screen
+            - if:
+                condition:
+                  lambda: 'return id(lvgl_ready);'
+                then:
+                  - lvgl.page.show: home_page
+      - if:
+          condition:
+            lambda: 'return asrtext == "PAGE_SYS";'
+          then:
+            - if:
+                condition:
+                  lambda: 'return (id(hmp_screen_off) || id(hmp_standby)) && id(lvgl_ready);'
+                then:
+                  - script.execute: wake_screen
+            - if:
+                condition:
+                  lambda: 'return id(lvgl_ready);'
+                then:
+                  - lvgl.page.show: home_page
+      - if:
+          condition:
+            lambda: 'return asrtext == "PAGE_NOTIFY";'
+          then:
+            - if:
+                condition:
+                  lambda: 'return (id(hmp_screen_off) || id(hmp_standby)) && id(lvgl_ready);'
+                then:
+                  - script.execute: wake_screen
+            - if:
+                condition:
+                  lambda: 'return id(lvgl_ready);'
+                then:
+                  - lvgl.page.show: notify_page
+      # --- 熄屏 ---
+      - if:
+          condition:
+            lambda: 'return asrtext == "SCREEN_SLEEP";'
+          then:
+            - script.execute: sleep_screen

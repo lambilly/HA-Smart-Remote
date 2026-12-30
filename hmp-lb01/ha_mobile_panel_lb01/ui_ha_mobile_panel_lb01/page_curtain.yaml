@@ -1,0 +1,611 @@
+# ==========================================================
+# 二级页：窗帘 —— 六个窗帘列表
+# 三级页：curtain_detail_page —— 点某个窗帘进入，开/停/关 + 大窗帘图标状态卡
+#   点列表项时把 entity / 名称 / dev_c 下标写入全局变量，三级页据此发 state/set
+#   entity 已映射为 HA 真实实体
+# ==========================================================
+
+script:
+  # 三级页中心区刷新：大号窗帘图标着色，状态文字一律白色
+  #   打开 / 打开中 = 黄 0xFFD54F；关闭 / 关闭中 = 紫 0xB39DFF；已暂停 = 灰 0x93A9C4
+  #   中心区无卡片外框、无横线（容器透明），只靠图标形态与颜色区分
+  # 由 ui_common 的 1s 巡检调用，进入页面时 on_load 也调用一次；内容不变时零写入
+  - id: hmp_curtain_state_refresh
+    then:
+      - lambda: |-
+          // 命令态 15 秒后自动回落，改按数据帧的实际开关显示
+          if (!id(hmp_curtain_cmd).empty() && (millis() - id(hmp_curtain_cmd_ms)) > 15000)
+            id(hmp_curtain_cmd) = "";
+
+          std::string cmd = id(hmp_curtain_cmd);
+          int idx = id(hmp_target_idx);
+          float dc[6] = { id(dev_c1), id(dev_c2), id(dev_c3),
+                          id(dev_c4), id(dev_c5), id(dev_c6) };
+          bool open = (idx >= 0 && idx < 6 && std::isfinite(dc[idx]) && dc[idx] > 0.5f);
+
+          // 帘型分派：次卧(3)、书房(4) 是上下拉的横向百叶（F1A2B 开 / F1A2C 关），
+          // 其余是对开布帘（F1846 拉开 / F1847 闭合）
+
+          // 状态 → 文字 / 着色 / 大图标
+          // 只有大图标上色，状态文字固定白色；容器透明，无卡片底色与边框
+          std::string st;
+          if (cmd == "opening") {
+            st = "打开中";
+          } else if (cmd == "closing") {
+            st = "关闭中";
+          } else if (cmd == "stopped") {
+            st = "已暂停";
+          } else if (open) {
+            st = "已打开";
+          } else {
+            st = "已关闭";
+          }
+
+          bool show_open = open;
+          uint32_t col = 0xFFD54F;
+          if (cmd == "opening")      { show_open = true;  col = 0xFFD54F; }
+          else if (cmd == "closing") { show_open = false; col = 0xB39DFF; }
+          else if (cmd == "stopped") {                    col = 0x93A9C4; }
+          else if (open)             {                    col = 0xFFD54F; }
+          else                       {                    col = 0xB39DFF; }
+
+          static std::string last_sig;
+          // sig 带上 idx：不同帘的帘型不同，切换页面时图标必须重绘
+          std::string sig = st + (open ? "|1" : "|0") + "|" + std::to_string(idx);
+          if (sig == last_sig) return;
+          last_sig = sig;
+          // ESPHome 2026.12 image::Image* 必须走 lvgl_esphome.h 的 lv_image_set_src 重载，
+          // 不能直接把 Image* 强转 const void* 喂给底层 lv_img_set_src（否则图像消失）
+          // 次卧(3)、书房(4) 用横向百叶大图，其余对开布帘
+          const bool blind = (idx == 3 || idx == 4);
+          lv_image_set_src(id(detail_curtain_img), show_open
+            ? (blind ? id(cab_blind_open) : id(cab_cloth_open))
+            : (blind ? id(cab_blind_closed) : id(cab_cloth_closed)));
+          lv_label_set_text(id(detail_curtain_state), st.c_str());
+          // 三级状态文字（已打开/已关闭/打开中…）一律固定白色；col 仅用于图标/横线
+          lv_obj_set_style_text_color(id(detail_curtain_state), lv_color_hex(0xFFFFFF), 0);
+
+lvgl:
+  pages:
+    - id: curtain_page
+      width: 480
+      height: 320
+      bg_color: 0x0A0F18
+      bg_opa: 0%
+      scrollable: false
+      scrollbar_mode: "OFF"
+      on_load:
+        - lambda: 'id(hmp_current_page) = 255;'
+        # R42：进入窗帘二级页立即按当前主题/卡片透明度重刷（同灯光二级页）
+        - script.execute: hmp_apply_cards
+      widgets:
+        - button:
+            align: top_left
+            x: 8
+            y: 4
+            width: 52
+            height: 36
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 8
+            pad_all: 0
+            clickable: true
+            on_press:
+              - lvgl.page.show: home_page
+            widgets:
+              - label:
+                  align: center
+                  id: hmp_back_arrow_2
+                  text: "\U000F0141"
+                  text_font: mdi_icons_36
+                  text_color: 0xFFFFFF
+        - label:
+            align: top_mid
+            y: 6
+            text: "窗帘"
+            text_font: ui_font_large
+            text_color: 0xFFFFFF
+        - label:
+            id: curtain_datetime
+            align: top_right
+            x: -12
+            y: 10
+            text: "21:00"
+            text_font: ui_font_medium
+            text_color: 0xFFFFFF
+        - button:
+            x: 10
+            y: 60
+            width: 146
+            height: 119
+            bg_color: 0x16345C
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 12
+            pad_all: 0
+            clickable: true
+            on_press:
+              - lambda: |-
+                  id(hmp_target_entity) = "cover.curtain_01";
+                  id(hmp_target_name) = "餐厅窗帘";
+                  id(hmp_curtain_room) = "餐厅窗帘";
+                  id(hmp_target_idx) = 0;
+              - lvgl.page.show: curtain_detail_page
+            widgets:
+              - obj:
+                  id: cover_line_1
+                  align: top_mid
+                  y: 16
+                  width: 116
+                  height: 4
+                  bg_color: 0x59D98B
+                  border_width: 0
+                  outline_width: 0
+                  radius: 2
+                  pad_all: 0
+              - label:
+                  id: icon_cover_1
+                  align: left_mid
+                  x: 16
+                  y: 11
+                  text: "\U000F1846"
+                  text_font: mdi_icons_44
+                  text_color: 0x59D98B
+              - label:
+                  align: left_mid
+                  x: 70
+                  y: -1
+                  text: "餐厅"
+                  text_font: ui_font_large
+                  text_color: 0xFFFFFF
+              - label:
+                  id: cover_state_1
+                  align: left_mid
+                  x: 70
+                  y: 27
+                  width: 68
+                  text: "已关闭"
+                  text_font: ui_font_small
+                  text_color: 0xB39DFF
+        - button:
+            x: 167
+            y: 60
+            width: 146
+            height: 119
+            bg_color: 0x16345C
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 12
+            pad_all: 0
+            clickable: true
+            on_press:
+              - lambda: |-
+                  id(hmp_target_entity) = "cover.shufang_curtain";
+                  id(hmp_target_name) = "书房窗帘";
+                  id(hmp_curtain_room) = "书房窗帘";
+                  id(hmp_target_idx) = 4;
+              - lvgl.page.show: curtain_detail_page
+            widgets:
+              - obj:
+                  id: cover_line_5
+                  align: top_mid
+                  y: 16
+                  width: 116
+                  height: 4
+                  bg_color: 0x59D98B
+                  border_width: 0
+                  outline_width: 0
+                  radius: 2
+                  pad_all: 0
+              - label:
+                  id: icon_cover_5
+                  align: left_mid
+                  x: 16
+                  y: 11
+                  text: "\U000F1846"
+                  text_font: mdi_icons_44
+                  text_color: 0x59D98B
+              - label:
+                  align: left_mid
+                  x: 70
+                  y: -1
+                  text: "书房"
+                  text_font: ui_font_large
+                  text_color: 0xFFFFFF
+              - label:
+                  id: cover_state_5
+                  align: left_mid
+                  x: 70
+                  y: 27
+                  width: 68
+                  text: "已关闭"
+                  text_font: ui_font_small
+                  text_color: 0xB39DFF
+        - button:
+            x: 167
+            y: 190
+            width: 146
+            height: 119
+            bg_color: 0x16345C
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 12
+            pad_all: 0
+            clickable: true
+            on_press:
+              - lambda: |-
+                  id(hmp_target_entity) = "cover.ciwo_curtain";
+                  id(hmp_target_name) = "次卧窗帘";
+                  id(hmp_curtain_room) = "次卧窗帘";
+                  id(hmp_target_idx) = 3;
+              - lvgl.page.show: curtain_detail_page
+            widgets:
+              - obj:
+                  id: cover_line_4
+                  align: top_mid
+                  y: 16
+                  width: 116
+                  height: 4
+                  bg_color: 0x59D98B
+                  border_width: 0
+                  outline_width: 0
+                  radius: 2
+                  pad_all: 0
+              - label:
+                  id: icon_cover_4
+                  align: left_mid
+                  x: 16
+                  y: 11
+                  text: "\U000F1846"
+                  text_font: mdi_icons_44
+                  text_color: 0x59D98B
+              - label:
+                  align: left_mid
+                  x: 70
+                  y: -1
+                  text: "次卧"
+                  text_font: ui_font_large
+                  text_color: 0xFFFFFF
+              - label:
+                  id: cover_state_4
+                  align: left_mid
+                  x: 70
+                  y: 27
+                  width: 68
+                  text: "已关闭"
+                  text_font: ui_font_small
+                  text_color: 0xB39DFF
+        - button:
+            x: 10
+            y: 190
+            width: 146
+            height: 119
+            bg_color: 0x16345C
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 12
+            pad_all: 0
+            clickable: true
+            on_press:
+              - lambda: |-
+                  id(hmp_target_entity) = "cover.curtain_02";
+                  id(hmp_target_name) = "主卧窗帘";
+                  id(hmp_curtain_room) = "主卧窗帘";
+                  id(hmp_target_idx) = 2;
+              - lvgl.page.show: curtain_detail_page
+            widgets:
+              - obj:
+                  id: cover_line_3
+                  align: top_mid
+                  y: 16
+                  width: 116
+                  height: 4
+                  bg_color: 0x59D98B
+                  border_width: 0
+                  outline_width: 0
+                  radius: 2
+                  pad_all: 0
+              - label:
+                  id: icon_cover_3
+                  align: left_mid
+                  x: 16
+                  y: 11
+                  text: "\U000F1846"
+                  text_font: mdi_icons_44
+                  text_color: 0x59D98B
+              - label:
+                  align: left_mid
+                  x: 70
+                  y: -1
+                  text: "主卧"
+                  text_font: ui_font_large
+                  text_color: 0xFFFFFF
+              - label:
+                  id: cover_state_3
+                  align: left_mid
+                  x: 70
+                  y: 27
+                  width: 68
+                  text: "已关闭"
+                  text_font: ui_font_small
+                  text_color: 0xB39DFF
+        - button:
+            x: 324
+            y: 60
+            width: 146
+            height: 119
+            bg_color: 0x16345C
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 12
+            pad_all: 0
+            clickable: true
+            on_press:
+              - lambda: |-
+                  id(hmp_target_entity) = "cover.curtain_03";
+                  id(hmp_target_name) = "阳台左窗帘";
+                  id(hmp_curtain_room) = "阳台左窗帘";
+                  id(hmp_target_idx) = 1;
+              - lvgl.page.show: curtain_detail_page
+            widgets:
+              - obj:
+                  id: cover_line_2
+                  align: top_mid
+                  y: 16
+                  width: 116
+                  height: 4
+                  bg_color: 0x59D98B
+                  border_width: 0
+                  outline_width: 0
+                  radius: 2
+                  pad_all: 0
+              - label:
+                  id: icon_cover_2
+                  align: left_mid
+                  x: 16
+                  y: 11
+                  text: "\U000F1846"
+                  text_font: mdi_icons_44
+                  text_color: 0x59D98B
+              - label:
+                  align: left_mid
+                  x: 70
+                  y: -1
+                  text: "阳台左"
+                  text_font: ui_font_large
+                  text_color: 0xFFFFFF
+              - label:
+                  id: cover_state_2
+                  align: left_mid
+                  x: 70
+                  y: 27
+                  width: 68
+                  text: "已关闭"
+                  text_font: ui_font_small
+                  text_color: 0xB39DFF
+        - button:
+            x: 324
+            y: 190
+            width: 146
+            height: 119
+            bg_color: 0x16345C
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 12
+            pad_all: 0
+            clickable: true
+            on_press:
+              - lambda: |-
+                  id(hmp_target_entity) = "cover.curtain_04";
+                  id(hmp_target_name) = "阳台右窗帘";
+                  id(hmp_curtain_room) = "阳台右窗帘";
+                  id(hmp_target_idx) = 5;
+              - lvgl.page.show: curtain_detail_page
+            widgets:
+              - obj:
+                  id: cover_line_6
+                  align: top_mid
+                  y: 16
+                  width: 116
+                  height: 4
+                  bg_color: 0x59D98B
+                  border_width: 0
+                  outline_width: 0
+                  radius: 2
+                  pad_all: 0
+              - label:
+                  id: icon_cover_6
+                  align: left_mid
+                  x: 16
+                  y: 11
+                  text: "\U000F1846"
+                  text_font: mdi_icons_44
+                  text_color: 0x59D98B
+              - label:
+                  align: left_mid
+                  x: 70
+                  y: -1
+                  text: "阳台右"
+                  text_font: ui_font_large
+                  text_color: 0xFFFFFF
+              - label:
+                  id: cover_state_6
+                  align: left_mid
+                  x: 70
+                  y: 27
+                  width: 68
+                  text: "已关闭"
+                  text_font: ui_font_small
+                  text_color: 0xB39DFF
+                  long_mode: CLIP
+    - id: curtain_detail_page
+      width: 480
+      height: 320
+      bg_color: 0x0A0F18
+      bg_opa: 0%
+      scrollable: false
+      scrollbar_mode: "OFF"
+      on_load:
+        - lambda: |-
+            id(hmp_current_page) = 255;
+            id(hmp_target_name) = id(hmp_curtain_room);
+            lv_label_set_text(id(detail_curtain_name), id(hmp_curtain_room).c_str());
+        - script.execute: hmp_apply_cards
+      widgets:
+        - button:
+            id: curtain_detail_back_hot
+            align: top_left
+            x: 8
+            y: 4
+            width: 52
+            height: 36
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 0
+            pad_all: 0
+            clickable: true
+            on_press:
+              - lvgl.page.show: curtain_page
+        - label:
+            id: detail_curtain_name
+            align: top_mid
+            y: 6
+            width: 120
+            text: "餐厅窗帘"
+            text_font: ui_font_large
+            text_color: 0xFFFFFF
+            text_align: center
+        - image:
+            id: detail_curtain_img
+            x: 150
+            y: 60
+            width: 180
+            height: 140
+            src: cab_cloth_open
+            clickable: false
+        - label:
+            id: detail_curtain_state
+            align: top_mid
+            y: 203
+            text: "已打开"
+            text_font: ui_font_large
+            text_color: 0xFFFFFF
+        - button:
+            x: 40
+            y: 233
+            width: 120
+            height: 76
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 0
+            pad_all: 0
+            clickable: true
+            on_press:
+              - globals.set: {id: hmp_curtain_cmd, value: '"opening"'}
+              - lambda: 'id(hmp_curtain_cmd_ms) = millis();'
+              - script.execute: hmp_curtain_state_refresh
+              - mqtt.publish:
+                  topic: esphome/ha-mobile-panel-lb01/state/set
+                  qos: 1
+                  payload: !lambda |-
+                    char b[256];
+                    snprintf(b, sizeof(b),
+                      "{\"entity\":\"%s\",\"service\":\"cover/open_cover\",\"data\":{}}",
+                      id(hmp_target_entity).c_str());
+                    return std::string(b);
+            widgets:
+              - label:
+                  align: top_mid
+                  y: 6
+                  text: "\U000F084E"
+                  text_font: mdi_icons_44
+                  text_color: 0x6F9BF0
+              - label:
+                  align: bottom_mid
+                  y: -6
+                  text: "打开"
+                  text_font: ui_font_medium
+                  text_color: 0x6F9BF0
+        - button:
+            x: 180
+            y: 233
+            width: 120
+            height: 76
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 0
+            pad_all: 0
+            clickable: true
+            on_press:
+              - globals.set: {id: hmp_curtain_cmd, value: '"stopped"'}
+              - lambda: 'id(hmp_curtain_cmd_ms) = millis();'
+              - script.execute: hmp_curtain_state_refresh
+              - mqtt.publish:
+                  topic: esphome/ha-mobile-panel-lb01/state/set
+                  qos: 1
+                  payload: !lambda |-
+                    char b[256];
+                    snprintf(b, sizeof(b),
+                      "{\"entity\":\"%s\",\"service\":\"cover/stop_cover\",\"data\":{}}",
+                      id(hmp_target_entity).c_str());
+                    return std::string(b);
+            widgets:
+              - label:
+                  align: top_mid
+                  y: 6
+                  text: "\U000F03E4"
+                  text_font: mdi_icons_44
+                  text_color: 0x6F9BF0
+              - label:
+                  align: bottom_mid
+                  y: -6
+                  text: "暂停"
+                  text_font: ui_font_medium
+                  text_color: 0x6F9BF0
+        - button:
+            x: 320
+            y: 233
+            width: 120
+            height: 76
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 0
+            pad_all: 0
+            clickable: true
+            on_press:
+              - globals.set: {id: hmp_curtain_cmd, value: '"closing"'}
+              - lambda: 'id(hmp_curtain_cmd_ms) = millis();'
+              - script.execute: hmp_curtain_state_refresh
+              - mqtt.publish:
+                  topic: esphome/ha-mobile-panel-lb01/state/set
+                  qos: 1
+                  payload: !lambda |-
+                    char b[256];
+                    snprintf(b, sizeof(b),
+                      "{\"entity\":\"%s\",\"service\":\"cover/close_cover\",\"data\":{}}",
+                      id(hmp_target_entity).c_str());
+                    return std::string(b);
+            widgets:
+              - label:
+                  align: top_mid
+                  y: 6
+                  text: "\U000F084C"
+                  text_font: mdi_icons_44
+                  text_color: 0x6F9BF0
+              - label:
+                  align: bottom_mid
+                  y: -6
+                  text: "关闭"
+                  text_font: ui_font_medium
+                  text_color: 0x6F9BF0

@@ -1,0 +1,424 @@
+# ==========================================================
+# HMP 2.0 全局设置项、壁纸图层与主题/亮度脚本（R2）
+#   与 2.0 模拟器 ST.set / SET_THEMES / SET_WP 一一对应
+#   一份通用固件刷两台机子：所有设置项存设备本地，不依赖 MAC 后缀
+# ==========================================================
+
+globals:
+  # ---- 显示与亮度 ----
+  - id: hmp_brightness
+    type: int
+    restore_value: true
+    initial_value: '100'
+  - id: hmp_card_opa
+    type: int
+    restore_value: true
+    initial_value: '50'
+  - id: hmp_night_mode
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+  - id: hmp_auto_night
+    type: bool
+    restore_value: true
+    initial_value: 'true'
+  # ---- 待机与屏保 ----
+  - id: hmp_auto_sleep
+    type: bool
+    restore_value: true
+    initial_value: 'true'
+  - id: hmp_standby_style
+    type: int
+    restore_value: true
+    initial_value: '2'       # 0=环境 1=时钟 2=背景图（默认屏保背景图）
+  - id: hmp_sleep_timeout
+    type: int
+    restore_value: true
+    initial_value: '0'       # 0=1分钟 1=3分钟 2=5分钟（默认 1 分钟）；R84 起取消原第 4 档「从不」
+  # R84：自动熄屏独立开关（参照 HCP R21）：开=待机后再等同一个超时值熄屏（关背光+暂停 LVGL）；
+  #   关=只进入待机屏保、永不关背光（只待机不熄屏）。默认开。
+  - id: hmp_auto_screen_off
+    type: bool
+    restore_value: true
+    initial_value: 'true'
+  # R84：待机/熄屏配置一次性迁移版本（旧 NVS 第 4 档「从不」→ 待机屏保关 + 60 秒）
+  - id: hmp_cfg_rev
+    type: uint8_t
+    restore_value: true
+    initial_value: '0'
+  - id: hmp_wake_touch
+    type: bool
+    restore_value: true
+    initial_value: 'true'
+  - id: hmp_wake_voice
+    type: bool
+    restore_value: true
+    initial_value: 'true'
+  - id: hmp_wake_notify
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+  # ---- 个性化 ----
+  - id: hmp_theme
+    type: int
+    restore_value: true
+    initial_value: '0'       # 0 深蓝 / 1 灰黑 / 2 墨绿 / 3 暮紫 / 4 琥珀 / 5 酒红
+  - id: hmp_wallpaper
+    type: int
+    restore_value: true
+    initial_value: '0'       # 0 星空 / 1 山水 / 2 极光 / 3 深海 / 4 夜幕 / 5 黎明
+  # ---- 声音 ----
+  - id: hmp_alert_vol
+    type: int
+    restore_value: true
+    initial_value: '75'      # R85：默认系统音量 50% → 75%
+  - id: hmp_mute
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+  - id: hmp_touch_sound
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+  - id: hmp_voice_sound
+    type: bool
+    restore_value: true
+    initial_value: 'true'
+  # R46：通知提示音独立开关（原与 hmp_voice_sound 共用；现 voice_sound 只管语音识别提示，notify/alarm 走本项）
+  - id: hmp_notify_sound
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+  # R48：默认偏好版本号（一次性迁移用：旧 NVS 存量设备升级后只应用一次新默认值，之后完全由用户设置控制）
+  - id: hmp_prefs_rev
+    type: uint8_t
+    restore_value: true
+    initial_value: '0'
+  # ---- 首次接入（false=只停留首次接入引导页；HA 经 Native API 采用、或 MQTT 连上 broker、或点「开始使用」后持久化 true）----
+  - id: hmp_adopted
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+  # ---- 开机首屏路由已执行标记（board 侧 on_boot 800ms 完成路由后置 true，主 on_boot 20s 兜底据此跳过二次切页）----
+  - id: hmp_ui_routed
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  # ---- 首页语音 / 通知状态 ----
+  - id: hmp_voice_text
+    type: std::string
+    initial_value: '""'
+  # 首页电池百分比占位宽度（28/38/48，随位数变化），供顶栏布局脚本使用
+  - id: hmp_bat_pw
+    type: int
+    restore_value: false
+    initial_value: '38'
+  # 通知未读数直接取 ns_notify::unread（真实通知队列），不再用固定初值全局
+
+lvgl:
+  # 全局底层：所有页面 bg_opa: 0% 透出壁纸；HCP 同款 bottom_layer 方案
+  bottom_layer:
+    bg_color: 0x0A0F18
+    bg_opa: cover
+    bg_image_src: bg_starry
+
+script:
+  # 首页首行右侧图标组布局：WIFI / 电池 / 百分比，随百分比位数自适应；铃铛已移至时钟与天气之间（不再参与）
+  - id: hmp_home_topbar_layout
+    mode: queued
+    then:
+      - lambda: |-
+          const int pw = id(hmp_bat_pw);
+          // R23：WIFI 与电池图标整体右移 10px（原 422/450 → 432/460）
+          const int wifi_l = 432 - pw;
+          const int bat_l  = 460 - pw;
+          lv_obj_set_x(id(home_wifi_icon), wifi_l - 460);
+          lv_obj_set_x(id(home_battery_icon), bat_l - 460);
+          // R24：离线断云图标紧随 WIFI 左侧，与 WIFI 间隙 6px（TOP_RIGHT 偏移 = wifi_l - 460 - 6 - 20）
+          lv_obj_set_x(id(home_offline_icon), wifi_l - 486);
+
+  # 按 hmp_wallpaper 切换全局壁纸（bottom_layer bg_image_src，零额外控件）
+  - id: hmp_apply_wallpaper
+    then:
+      - lambda: |-
+          int wp = id(hmp_wallpaper);
+          if (wp < 0 || wp > 5) wp = 0;
+          auto *disp = lv_display_get_default();
+          if (disp != nullptr) {
+            lv_obj_t *layer = lv_display_get_layer_bottom(disp);
+            image::Image *imgs[6] = {id(bg_starry), id(bg_mountain), id(bg_aurora), id(bg_ocean), id(bg_night), id(bg_dawn)};
+            lv_obj_set_style_bg_image_src(layer, imgs[wp], 0);
+          }
+
+  # 六主题：全局壁纸重着色（bg / tint / opa）与页面底色氛围，与模拟器 SET_THEMES 一致
+  - id: hmp_apply_theme
+    then:
+      - lambda: |-
+          int th = id(hmp_theme);
+          if (th < 0 || th > 5) th = 0;
+          const uint32_t bg[6]    = {0x0A0F18, 0x101318, 0x0A1510, 0x140E1D, 0x161008, 0x160A0F};
+          const uint32_t tint[6]  = {0x1A3A66, 0x000000, 0x1F5C45, 0x4A2F7A, 0xC07820, 0x9C2A4A};
+          const uint8_t  wopa[6]  = {45, 120, 90, 90, 90, 90};   // 壁纸重着色：保留纹理的同时让各主题背景可辨（HCP 同源）
+          auto *disp = lv_display_get_default();
+          if (disp != nullptr) {
+            lv_obj_t *layer = lv_display_get_layer_bottom(disp);
+            lv_obj_set_style_bg_color(layer, lv_color_hex(bg[th]), 0);
+            lv_obj_set_style_bg_image_recolor(layer, lv_color_hex(tint[th]), 0);
+            lv_obj_set_style_bg_image_recolor_opa(layer, wopa[th], 0);
+          }
+          // 非卡片背景（页面底 / 蒙层 / 毛玻璃条 / 滑块轨道 / 分隔条）也随主题联动；
+          // 保持各自 bg_opa 不变，不受卡片透明度影响。三组按原始底色与当前主题色双判定，幂等。
+          const uint32_t edge_v[6]  = {0x25476F, 0x363D48, 0x2C5040, 0x4E3868, 0x6B4E22, 0x6E3348};
+          const uint32_t dim_v[6]   = {0x060911, 0x0B0D12, 0x050E09, 0x0D0914, 0x0B0703, 0x0B0407};
+          const uint32_t glass_v[6] = {0x0A1424, 0x141820, 0x0C1C15, 0x1A1228, 0x1C1409, 0x1C0E13};
+          const uint32_t track_v[6] = {0x2A303C, 0x333A45, 0x26362E, 0x3A304A, 0x3D3122, 0x3E2830};
+          // LVGL 默认 RGB565：lv_color_to_u32 返回量化后的 16bit 值，
+          // 必须先经 lv_color_hex 量化再比较，否则与 24bit 常量永不相等，边框/非卡片背景映射失效。
+          auto in_group = [](uint32_t bc, const uint32_t arr[6], uint32_t &slot) -> bool {
+            for (int t = 0; t < 6; t++)
+              if (bc == lv_color_to_u32(lv_color_hex(arr[t]))) { slot = (uint32_t) t; return true; }
+            return false;
+          };
+          auto same_rgb = [](uint32_t bc, uint32_t rgb) -> bool {
+            return bc == lv_color_to_u32(lv_color_hex(rgb));
+          };
+          auto map_bg = [&](uint32_t bc) -> uint32_t {
+            uint32_t t = 0;
+            if (in_group(bc, bg, t) || same_rgb(bc, 0x0B1724)) return bg[th];
+            if (in_group(bc, dim_v, t))   return dim_v[th];
+            if (in_group(bc, glass_v, t) || same_rgb(bc, 0x06101C)) return glass_v[th];
+            if (in_group(bc, track_v, t) || same_rgb(bc, 0x3A404C) || same_rgb(bc, 0x23384F)) return track_v[th];
+            return 0;
+          };
+          // 非卡片蓝系描边也随主题 edge 联动（语义色描边保持原样）
+          auto map_edge = [&](uint32_t bc) -> uint32_t {
+            uint32_t slot = 0;
+            if (in_group(bc, edge_v, slot) || same_rgb(bc, 0x2A5A8C) || same_rgb(bc, 0x34557A) ||
+                same_rgb(bc, 0x2E527C) || same_rgb(bc, 0x2E4F76) || same_rgb(bc, 0x5A6472))
+              return edge_v[th];
+            return 0;
+          };
+          lv_obj_t *theme_pages[] = {
+            id(home_page)->obj, id(scene_page)->obj, id(light_page)->obj, id(light_detail_page)->obj,
+            id(curtain_page)->obj, id(curtain_detail_page)->obj, id(climate_detail_page)->obj,
+            id(music_page)->obj,             id(settings_page)->obj, id(settings_display)->obj, id(settings_standby)->obj,
+            id(settings_personal)->obj, id(settings_sound)->obj, id(settings_system)->obj, id(settings_hardware)->obj,
+            id(notify_page)->obj, id(env_page)->obj, id(provision_page)->obj, id(boot_page)->obj
+          };
+          auto walk_bg = [&](auto &&self, lv_obj_t *obj) -> void {
+            uint32_t bc = lv_color_to_u32(lv_obj_get_style_bg_color(obj, LV_PART_MAIN));
+            uint32_t nc = map_bg(bc);
+            if (nc != 0) lv_obj_set_style_bg_color(obj, lv_color_hex(nc), LV_PART_MAIN);
+            uint32_t ec = lv_color_to_u32(lv_obj_get_style_border_color(obj, LV_PART_MAIN));
+            uint32_t nec = map_edge(ec);
+            if (nec != 0) lv_obj_set_style_border_color(obj, lv_color_hex(nec), LV_PART_MAIN);
+            for (uint32_t i = 0; i < lv_obj_get_child_count(obj); i++) {
+              lv_obj_t *ch = lv_obj_get_child(obj, i);
+              if (ch != nullptr) self(self, ch);
+            }
+          };
+          for (auto *pg : theme_pages) if (pg != nullptr) walk_bg(walk_bg, pg);
+
+  # 全局卡片外观：同一主题下所有卡片背景统一，卡片透明度对全局生效；
+  # 返回键无卡片（透明触摸区）、设置图标小卡片独立主题色保持可见
+  - id: hmp_apply_cards
+    then:
+      - lambda: |-
+          int th = id(hmp_theme);
+          if (th < 0 || th > 5) th = 0;
+          int copa = id(hmp_card_opa);
+          const lv_opa_t opa = (lv_opa_t) hmp_pal::opa(copa);
+          lv_obj_t *pages[] = {
+            id(home_page)->obj, id(scene_page)->obj, id(light_page)->obj, id(light_detail_page)->obj,
+            id(curtain_page)->obj, id(curtain_detail_page)->obj, id(climate_detail_page)->obj,
+            id(music_page)->obj,             id(settings_page)->obj, id(settings_display)->obj, id(settings_standby)->obj,
+            id(settings_personal)->obj, id(settings_sound)->obj, id(settings_system)->obj, id(settings_hardware)->obj,
+            id(notify_page)->obj, id(env_page)->obj, id(provision_page)->obj, id(boot_page)->obj
+          };
+          lv_color_t card = lv_color_hex(hmp_pal::card(th));
+          lv_color_t edge = lv_color_hex(hmp_pal::edge(th));
+          // 默认底色卡片（全部二三级卡、胶囊底、系统信息底部按钮等）；
+          // 包含各主题全部原始底色 + 六套主题卡片色本身，保证从任意主题切到任意主题时，
+          // 上一主题染过的卡片仍能命中并立即改写（不能只放当前 card，否则灰黑/墨绿/暮紫
+          // 切走后旧色不在表内，卡片不变或要等 1s 巡检才刷新）。
+          // 0x1B3A5E 返回键已在 back_btns 豁免，故可安全纳入设置底部按钮着色。
+          // 排除设置图标小卡（独立主题色）、激活态/白色旋钮/封面圆
+          const lv_color_t base_tones[] = {
+            lv_color_hex(0x142A48), lv_color_hex(0x16345C),
+            lv_color_hex(0x1D4372), lv_color_hex(0x142438),
+            lv_color_hex(0x14243C), lv_color_hex(0x12253F), lv_color_hex(0x16344A), lv_color_hex(0x2A3240),
+            lv_color_hex(0x0F2038), lv_color_hex(0x1B3A5E),
+            lv_color_hex(0x1B2026), lv_color_hex(0x142B21), lv_color_hex(0x211632),
+            lv_color_hex(hmp_pal::card(0)), lv_color_hex(hmp_pal::card(1)),
+            lv_color_hex(hmp_pal::card(2)), lv_color_hex(hmp_pal::card(3)),
+            lv_color_hex(hmp_pal::card(4)), lv_color_hex(hmp_pal::card(5)),
+          };
+          // 激活态卡片底色（场景/灯光/空调等整卡高亮）：同样随主题切换（sel(0..3) → 当前主题 sel）并套用全局卡片透明度
+          const lv_color_t sel_tones[] = {
+            lv_color_hex(hmp_pal::sel(0)), lv_color_hex(hmp_pal::sel(1)),
+            lv_color_hex(hmp_pal::sel(2)), lv_color_hex(hmp_pal::sel(3)),
+            lv_color_hex(hmp_pal::sel(4)), lv_color_hex(hmp_pal::sel(5)),
+          };
+          // R53：灯光三级开启态暖橙深底（HCP 同款），切主题时同步换成当前主题的 lit 色并保持不透明
+          const lv_color_t lit_tones[] = {
+            lv_color_hex(hmp_pal::lit(0)), lv_color_hex(hmp_pal::lit(1)),
+            lv_color_hex(hmp_pal::lit(2)), lv_color_hex(hmp_pal::lit(3)),
+            lv_color_hex(hmp_pal::lit(4)), lv_color_hex(hmp_pal::lit(5)),
+          };
+          // 音乐页 Zone 胶囊：底色/边框由 hmp_media_detail_refresh 按主题 unsel/edge 管理，
+          //   其 0x0F2038 等底色与卡片色同值，必须排除，否则会被误染成卡片并套上透明度
+          lv_obj_t *keep_objs[] = {id(v2mp_zone1), id(v2mp_zone2)};
+          // 设置页图标小卡片：始终可见的独立主题色块，不随卡片透明度消失，与模拟器 ICON_TILE 同源
+          const uint32_t icon_tile[6] = {hmp_pal::icon(0), hmp_pal::icon(1), hmp_pal::icon(2), hmp_pal::icon(3), hmp_pal::icon(4), hmp_pal::icon(5)};
+          // 拨动开关轨道：不随卡片透明度变透明（否则透明度 0 时开关整体消失），始终 100% 可见并随主题变色
+          const uint32_t toggle_off[6] = {hmp_pal::togg(0), hmp_pal::togg(1), hmp_pal::togg(2), hmp_pal::togg(3), hmp_pal::togg(4), hmp_pal::togg(5)};
+          // R84：新增「自动熄屏」轨道（standby_soff_track）纳入拨动开关同样处理；其外层胶囊 standby_soff_btn 归 opt_btns
+          lv_obj_t *toggle_btns[7] = {
+            id(disp_night_btn), id(disp_autonight_btn), id(standby_auto_btn), id(standby_soff_track),
+            id(sound_touch_btn), id(sound_voice_btn), id(sound_notify_btn)
+          };
+          bool *toggle_vals[7] = {
+            &id(hmp_night_mode), &id(hmp_auto_night), &id(hmp_auto_sleep), &id(hmp_auto_screen_off),
+            &id(hmp_touch_sound), &id(hmp_voice_sound), &id(hmp_notify_sound)
+          };
+          lv_obj_t *arrows[] = {
+            id(hmp_back_arrow_2), id(hmp_back_arrow_3), id(hmp_back_arrow_4),
+            id(hmp_back_arrow_6), id(hmp_back_arrow_7), id(hmp_back_arrow_8),
+            id(hmp_back_arrow_9), id(hmp_back_arrow_10), id(hmp_back_arrow_11), id(hmp_back_arrow_12),
+            id(hmp_back_arrow_13), id(hmp_back_arrow_14)
+          };
+          // 设置选项胶囊（待机样式/待机超时/自动熄屏/唤醒方式/主题）：始终不透明，仅边框随主题，豁免卡片透明度
+          lv_obj_t *opt_btns[] = {
+            id(set_std_style_opt_0), id(set_std_style_opt_1), id(set_std_style_opt_2),
+            id(set_std_time_opt_0), id(set_std_time_opt_1), id(set_std_time_opt_2), id(standby_soff_btn),
+            id(set_std_wake_opt_0), id(set_std_wake_opt_1), id(set_std_wake_opt_2),
+            id(set_per_theme_opt_0), id(set_per_theme_opt_1), id(set_per_theme_opt_2), id(set_per_theme_opt_3),
+            id(set_per_theme_opt_4), id(set_per_theme_opt_5)
+          };
+          // 返回键父按钮（透明触摸区，不参与卡片着色）；长度随 arrows 自动同步，防止越界读栈崩溃
+          const int n_arrows = sizeof(arrows) / sizeof(arrows[0]);
+          lv_obj_t *back_btns[n_arrows] = {};
+          for (int k = 0; k < n_arrows; k++)
+            back_btns[k] = (arrows[k] != nullptr) ? lv_obj_get_parent(arrows[k]) : nullptr;
+          auto walk = [&](auto &&self, lv_obj_t *obj) -> void {
+            for (uint32_t i = 0; i < lv_obj_get_child_count(obj); i++) {
+              lv_obj_t *ch = lv_obj_get_child(obj, i);
+              if (ch == nullptr) continue;
+              bool is_back = false;
+              for (int k = 0; k < n_arrows; k++) if (ch == back_btns[k]) { is_back = true; break; }
+              if (is_back) { self(self, ch); continue; }
+              bool keep = false;
+              for (auto *ko : keep_objs) if (ch == ko) { keep = true; break; }
+              if (keep) continue;
+              int tg = -1;
+              for (int k = 0; k < 7; k++) if (ch == toggle_btns[k]) { tg = k; break; }
+              if (tg >= 0) {
+                lv_obj_set_style_bg_color(ch, lv_color_hex(*toggle_vals[tg] ? 0x2BD98B : toggle_off[th]), LV_PART_MAIN);
+                lv_obj_set_style_bg_opa(ch, LV_OPA_COVER, LV_PART_MAIN);
+                self(self, ch);
+                continue;
+              }
+              bool is_opt = false;
+              for (auto *ob : opt_btns) if (ch == ob) { is_opt = true; break; }
+              if (is_opt) {
+                lv_obj_set_style_bg_opa(ch, LV_OPA_COVER, LV_PART_MAIN);
+                lv_obj_set_style_border_color(ch, edge, LV_PART_MAIN);
+                self(self, ch);
+                continue;
+              }
+              // R48：尺寸判定改读样式宽高（style width/height）。lv_obj_get_width() 取的是排版后坐标，
+              //   on_load 时机新显示页尚未 layout → coords=0 → 卡片全部被跳过（表现为系统信息/硬件信息/
+              //   灯光三级等页进入时卡片不变色，要等之后某次重刷才有色）。样式值显式设置后即有效。
+              int32_t ch_w = lv_obj_get_style_width(ch, LV_PART_MAIN);
+              int32_t ch_h = lv_obj_get_style_height(ch, LV_PART_MAIN);
+              if (lv_obj_get_style_radius(ch, LV_PART_MAIN) >= 4 &&
+                  ch_w >= 16 && ch_h >= 16) {
+                uint32_t bc = lv_color_to_u32(lv_obj_get_style_bg_color(ch, LV_PART_MAIN));
+                bool is_icon = false;
+                for (auto ic : icon_tile) if (lv_color_to_u32(lv_color_hex(ic)) == bc) { is_icon = true; break; }
+                if (is_icon) {
+                  // 设置图标小卡片：颜色随主题，透明度纳入全局卡片透明度
+                  lv_obj_set_style_bg_color(ch, lv_color_hex(icon_tile[th]), LV_PART_MAIN);
+                  lv_obj_set_style_bg_opa(ch, opa, LV_PART_MAIN);
+                } else {
+                  bool is_lit = false;
+                  for (auto tone : lit_tones)
+                    if (lv_color_to_u32(tone) == bc) { is_lit = true; break; }
+                  if (is_lit) {
+                    // 灯光开启态：只换当前主题 lit 底色，保持 100% 不透明（其它样式由灯光刷新脚本维护）
+                    lv_obj_set_style_bg_color(ch, lv_color_hex(hmp_pal::lit(th)), LV_PART_MAIN);
+                    lv_obj_set_style_bg_opa(ch, LV_OPA_COVER, LV_PART_MAIN);
+                    self(self, ch);
+                    continue;
+                  }
+                  bool is_sel = false;
+                  for (auto tone : sel_tones)
+                    if (lv_color_to_u32(tone) == bc) { is_sel = true; break; }
+                  if (is_sel) {
+                    // 激活态整卡：底色换当前主题 sel 并套全局透明度；边框保留语义色（由各页刷新脚本绘制）
+                    lv_obj_set_style_bg_color(ch, lv_color_hex(hmp_pal::sel(th)), LV_PART_MAIN);
+                    lv_obj_set_style_bg_opa(ch, opa, LV_PART_MAIN);
+                  } else {
+                    bool is_base = false;
+                    for (auto tone : base_tones)
+                      if (lv_color_to_u32(tone) == bc) { is_base = true; break; }
+                    if (is_base) {
+                      lv_obj_set_style_bg_color(ch, card, LV_PART_MAIN);
+                      lv_obj_set_style_bg_opa(ch, opa, LV_PART_MAIN);
+                      lv_obj_set_style_border_color(ch, edge, LV_PART_MAIN);
+                    }
+                  }
+                }
+              }
+              self(self, ch);
+            }
+          };
+          for (auto *pg : pages) if (pg != nullptr) walk(walk, pg);
+          // 返回箭头统一白色（空调/音乐二级已移除箭头 label，仅留透明触摸返回区），返回键无卡片无外框
+          for (auto *ar : arrows) if (ar != nullptr) {
+            lv_obj_set_style_text_color(ar, lv_color_hex(0xFFFFFF), 0);
+            lv_obj_t *btn = lv_obj_get_parent(ar);
+            if (btn != nullptr) {
+              lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, LV_PART_MAIN);
+              lv_obj_set_style_border_width(btn, 0, LV_PART_MAIN);
+            }
+          }
+
+  # 亮度：唯一真源为 hmp_brightness（设定值 0-100），夜间模式按 75% 降亮；
+  #   计算结果 f 为实际背光，同步保存到 hmp_saved_brightness（开机/唤醒恢复用）
+  - id: hmp_apply_brightness
+    then:
+      - lambda: |-
+          float f = (float) id(hmp_brightness) / 100.0f;
+          if (id(hmp_night_mode)) f *= 0.75f;
+          if (f < 0.05f) f = 0.05f;
+          if (f > 1.0f) f = 1.0f;
+          id(hmp_saved_brightness) = f;
+          auto call = id(lcd_backlight).make_call();
+          call.set_brightness(f);
+          call.perform();
+          // 同步内部 Brightness number（仅值不同时回写，避免 set_action 递归）
+          if (fabsf(id(hmp_brightness_num).state - (float) id(hmp_brightness)) > 0.5f) {
+            auto bcall = id(hmp_brightness_num).make_call();
+            bcall.set_value((float) id(hmp_brightness));
+            bcall.perform();
+          }
+
+  # 一次性应用壁纸 + 主题 + 亮度（开机 / 设置变更后调用）
+  - id: hmp_apply_look
+    then:
+      - script.execute: hmp_apply_wallpaper
+      - script.execute: hmp_apply_theme
+      - script.execute: hmp_apply_cards
+      - script.execute: hmp_apply_brightness
+      - script.execute: hmp_apply_alert_volume
+  - id: hmp_reboot_device
+    then:
+      # 唯一重启实体定义在 ha-mobile-panel.yaml（Restart / sys_restart）
+      - button.press: sys_restart
+  # R65：屏端「恢复出厂设置」等同于 HA 实体 Factory Reset（button.press: sys_factory_reset）
+  #   清空全部 NVS（WiFi 凭证、hmp_adopted、主题/亮度等偏好）并重启，重启后回到首次接入引导页，
+  #   解决「在外连了别的 WiFi、回家连不上也无法初始化」的问题。
+  - id: hmp_factory_reset
+    then:
+      - button.press: sys_factory_reset

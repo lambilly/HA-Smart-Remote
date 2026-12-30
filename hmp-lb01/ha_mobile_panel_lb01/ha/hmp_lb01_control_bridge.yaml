@@ -1,0 +1,177 @@
+# ==========================================================
+# hmp (HA Mobile Panel) — 屏幕上行控制桥（新增）
+#   R67/R72：屏上按钮发 esphome/ha-mobile-panel-lb01(-<mac6>)/state/set，
+#     本包用单级通配符 esphome/+/state/set（+ 独占一层）同时接收两台，并按主题前缀过滤
+#     载荷 {"entity":"...","service":"light/turn_on","data":{...}}
+#   本包订阅后做双层白名单校验再调用 HA 服务：
+#     · 服务白名单：只允许下列服务，避免把 HA 服务接口整体暴露到 MQTT
+#     · 实体白名单：只允许下列实体，避免任意控制全屋设备
+#   执行结果不需要单独回执：下一帧（5s）数据帧会自然回灌到屏上状态文字
+#
+#   ★ 部署前把 allowed_entities 改成你 HA 里真实的 entity_id
+#     （与 ui_ha_mobile_panel_lb01/*.yaml 里六页按钮写的 entity 保持一致）
+# ==========================================================
+
+automation:
+  - id: hmp_lb01_control_bridge
+    alias: "HMP-LB01: 屏幕控制请求桥接"
+    description: "订阅 state/set，服务与实体双重白名单校验后调用 HA 服务"
+    mode: queued
+    max: 20
+    triggers:
+      - trigger: mqtt
+        topic: esphome/+/state/set
+    variables:
+      req: "{{ trigger.payload_json | default({}, true) }}"
+      # 屏端为省流量用 light/toggle 这种斜杠写法，HA 服务名要用点分
+      svc: "{{ (req.service | default('')) | replace('/', '.') }}"
+      ent: "{{ req.entity | default('') }}"
+      dat: "{{ req.data | default({}, true) }}"
+      allowed_services:
+        - script.turn_on
+        - scene.turn_on
+        - light.turn_on
+        - light.turn_off
+        - light.toggle
+        - cover.open_cover
+        - cover.close_cover
+        - cover.stop_cover
+        - cover.set_cover_position
+        - climate.turn_on
+        - climate.turn_off
+        - climate.set_temperature
+        - climate.set_hvac_mode
+        - climate.set_fan_mode
+        - media_player.turn_on
+        - media_player.media_play_pause
+        - media_player.media_previous_track
+        - media_player.media_next_track
+        - media_player.volume_set
+        - media_player.volume_mute
+        - media_player.repeat_set
+        - media_player.shuffle_set
+        - switch.turn_on
+        - switch.turn_off
+        - switch.toggle
+        - button.press
+      allowed_entities:
+        # 只开一盏灯脚本
+        # 场景四卡（与中控右列同款）
+        # 休息/离家：直接调用模式 button，由 NR 流统一控制设备
+        - button.quick_leave
+        - button.quick_rest
+        - switch.voice_auto
+        - switch.motion_auto
+        # 场景页新增两键（与中控右侧边栏同源）：电视开关 / 回家按钮
+        - switch.dian_shi_kai_guan
+        - button.quick_home
+        # 场景（hmp_scenes.yaml 中真实定义）
+        - scene.hmp_hui_jia
+        - scene.hmp_li_jia
+        - scene.hmp_hui_ke
+        - scene.hmp_shui_mian
+        # 灯光 6 区 + 全屋组（二级页）
+        - light.ke_ting_deng_guang
+        - light.can_ting_deng_guang
+        - light.zhu_wo_deng_guang
+        - light.ci_wo_deng_guang
+        - light.shu_fang_deng_guang
+        - light.yang_tai_deng_guang
+        - light.quan_wu_deng_guang
+        # 灯光 24 盏单灯（三级页，与 page_light.yaml E[] 表一一对应）
+        - light.lg05
+        - light.chu_gui_deng_switch
+        - light.ke_ting_deng_dai_switch
+        - light.lg00
+        - light.ke_ting_tong_deng_switch
+        - light.lg09
+        - light.lg10
+        - light.lg04
+        - light.can_ting_deng_dai_switch
+        - light.jiu_gui_deng_switch
+        - light.can_ting_tong_deng_switch
+        - light.lg01
+        - light.zhu_wo_deng_dai_switch
+        - light.zhu_wo_tong_deng_switch
+        - light.zhu_wo_xuan_guan_deng
+        - light.lg06
+        - light.lg03
+        - light.lg07
+        - light.ci_wo_tong_deng_switch
+        - light.lg02
+        - light.lg08
+        - light.lg11
+        - light.yang_tai_deng_dai_switch
+        - light.lg12
+        # R60：餐厅/主卧新增三盏（与 page_light.yaml E[] / hmp_lb01_display_push.yaml lg24..26 一致）
+        - light.chu_fang_deng
+        - light.shui_fang_deng_switch
+        - light.zhu_wei_deng_guang
+        # 阳台晾衣架（cover 三动作：上升/下降/暂停）
+        #   xiaomi_home 视图（能力被砍，仅作固件下发意图的入口）
+        - cover.airer_01
+        #   xiaomi_miot 视图（同一台 mrbond.airer.m33a，带 cover.airer.motor_control，支持 open/close/stop）
+        - cover.airer_01
+        #   xiaomi_home 视图（旧固件可能仍下发该 ID，统一改投上面的 miot 视图）
+        - cover.curtain_05
+        # 窗帘 6 个 + 全屋组
+        - cover.curtain_01
+        - cover.curtain_03
+        - cover.curtain_04
+        - cover.curtain_02
+        - cover.ciwo_curtain
+        - cover.shufang_curtain
+        - cover.quan_wu_chuang_lian
+        # 空调 4 台
+        - climate.ac_02
+        - climate.ac_01
+        - climate.ac_03
+        - climate.ac_04
+        # 四台空调自带提示音 / 屏显开关（三级页右下双键）
+        - switch.ac_02_prompt_tone
+        - switch.ac_02_display
+        - switch.ac_01_prompt_tone
+        - switch.ac_01_display
+        - switch.ac_03_prompt_tone
+        - switch.ac_03_display
+        - switch.ac_04_prompt_tone
+        - switch.ac_04_display
+        # 音乐
+        - media_player.esplayer_main
+        # 书房音响（三级 audio_page）：播放器控制 + 音响排插分控电源
+        - media_player.hifi_usb_audio
+        - switch.cmpower_w1_slave_switch
+    actions:
+      # R72：+ 独占一层会收到其它 ESPHome 设备的 state/set，先按 HMP 主题前缀过滤
+      - condition: template
+        value_template: "{{ trigger.topic.startswith('esphome/ha-mobile-panel-lb01') }}"
+      - choose:
+          # ---------- 设备能力适配（固件只发语义意图，这里落到真正可用的服务） ----------
+          # 晾衣架：xiaomi_home 的 cover 只暴露了精简能力，open/close/stop 全部报
+          #   "does not support action cover.*"。改投同机的 miot 视图实体（带 motor_control）。
+          - conditions:
+              - condition: template
+                value_template: >-
+                  {{ ent in ['cover.airer_01',
+                             'cover.curtain_05']
+                     and svc in ['cover.open_cover', 'cover.close_cover', 'cover.stop_cover'] }}
+            sequence:
+              - action: "{{ svc }}"
+                target:
+                  entity_id: cover.airer_01
+                continue_on_error: true
+          # ---------- 通用通道：服务 + 实体双重白名单 ----------
+          - conditions:
+              - condition: template
+                value_template: "{{ svc in allowed_services and ent in allowed_entities }}"
+            sequence:
+              - action: "{{ svc }}"
+                target:
+                  entity_id: "{{ ent }}"
+                data: "{{ dat }}"
+        default:
+          - action: system_log.write
+            data:
+              level: warning
+              message: >-
+                hmp 控制请求被白名单拒绝: service={{ svc }} entity={{ ent }}

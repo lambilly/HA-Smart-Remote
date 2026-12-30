@@ -1,0 +1,84 @@
+# ==========================================================
+# hmp (HA Mobile Panel) — 通知桥
+#   R67：屏订阅 esphome/ha-mobile-panel-lb01-<mac6>/cmd/notify（QoS1，不 retain），两台各推一份
+#   提供两条入口：
+#     1) script.hmp_lb01_notify_to_screen(title, message) —— 带标题，其他自动化直接调用
+#     2) 触发 hmp_lb01_notify / hmp_lb01_screen_notify 事件（event_data 里带 title / message）
+#   载荷用 to_json 生成，避免引号/换行转义把 JSON 弄坏；也兼容纯文本正文
+#   ★ Node-RED 等外部推送：发 esphome/ha-mobile-panel-lb01-<mac6>/cmd/notify（QoS1 不 retain），
+#     载荷 JSON 必须带 mac（<mac6> / <mac6>），固件按 mac 过滤；给两台就发两条。
+#   ★ R79：实测 NR 的 NOTIFY 已按 per-device 主题发出（mac 后缀正确），但载荷只有
+#     {title,message,ts} 没有 mac，固件 R72 起「无 mac 即丢」→ 屏收不到。
+#     本包新增 automation.hmp_lb01_notify_nr_mac_inject：监听同主题，缺 mac 时按主题里的
+#     mac6 补进 JSON 再发回原主题（已带 mac 的跳过，不会自触发）；纯文本载荷包成
+#     {mac,title,message,ts}。旧单主题 esphome/ha-mobile-panel-lb01/cmd/notify 也会分发到两台。
+#   ★ R80：R79 的触发器主题 `esphome/ha-mobile-panel-lb01-+/cmd/notify` 含非法通配（+ 没独占一层），
+#     broker 直接断连、HA triggers 校验失败（repair: validation_failed_triggers），自动化从未加载。
+#     改为合法通配 `esphome/+/cmd/notify` + condition 限 ha-mobile-panel 前缀，旧单主题也被 + 覆盖。
+#   ★ R82：清理无用 MAC 分发——NR 已按 per-device 主题发送，旧单主题 esphome/ha-mobile-panel-lb01/cmd/notify
+#     的「枚举在线面板分发给两台」分支删除（连同 states 枚举）；broker 上旧单根
+#     esphome/ha-mobile-panel-lb01/* 的 19 条 retained 残留也已清除。
+#     脚本 hmp_lb01_notify_to_screen（HA 侧主动推送用）保持不变，仍按 *_online 实体枚举两台。
+#   ★ R83：NR 侧已改为在载荷里直接带 mac（{"mac":"<mac6>",...}），automation
+#     hmp_lb01_notify_nr_mac_inject（R79 临时补 mac 转发）整段删除。外部推送请保证两件事：
+#     主题 = esphome/ha-mobile-panel-lb01-<mac6>/cmd/notify，载荷 JSON 带 "mac":"<mac6>"（6 位小写）。
+# ==========================================================
+
+script:
+  hmp_lb01_notify_to_screen:
+    alias: "HMP-LB01: 发送通知到屏幕"
+    description: "把一条标题 + 正文推送到全屋简控屏通知页"
+    fields:
+      title:
+        description: "通知标题"
+        example: "门铃"
+      message:
+        description: "通知正文（支持换行，屏端会折行显示）"
+        example: "有人按门铃"
+    sequence:
+      # R67：枚举固件 discovery 生成的两台 Online 实体 mac6，分别推送通知
+      - variables:
+          # R77：按实体名前缀取 mac6（兼容 _2 后缀）；输出必须是原生列表，勿 join 成字符串（否则 repeat for_each 报错/不发布）
+          HMP_LB01_PANELS: >-
+            {%- set ns = namespace(panels=[]) -%}
+            {%- for s in states.binary_sensor -%}
+              {%- if s.object_id.startswith('hmp_lb01_mqtt_') and '_online' in s.object_id -%}
+                {%- set m = s.object_id[14:20] -%}
+                {%- if m not in ns.panels -%}
+                  {%- set ns.panels = ns.panels + [m] -%}
+                {%- endif -%}
+              {%- endif -%}
+            {%- endfor -%}
+            {{ ns.panels }}
+      - repeat:
+          for_each: "{{ HMP_LB01_PANELS }}"
+          sequence:
+            - action: mqtt.publish
+              data:
+                topic: "esphome/ha-mobile-panel-lb01-{{ repeat.item }}/cmd/notify"
+                qos: 1
+                retain: false
+                payload: >-
+                  {{ {"mac": repeat.item,
+                      "title": title | default('通知'),
+                      "message": message | default(''),
+                      "ts": now() | as_timestamp | int} | to_json }}
+
+automation:
+  - id: hmp_lb01_notify_event_bridge
+    alias: "HMP-LB01: 转发 hmp_lb01_notify 事件到屏幕"
+    description: >-
+      在任意自动化里用 action: event / event_type: hmp_lb01_notify
+      （或 hmp_lb01_screen_notify）/ event_data: {title: ..., message: ...} 即可转发
+    mode: queued
+    max: 10
+    triggers:
+      - trigger: event
+        event_type: hmp_lb01_notify
+      - trigger: event
+        event_type: hmp_lb01_screen_notify
+    actions:
+      - action: script.hmp_lb01_notify_to_screen
+        data:
+          title: "{{ trigger.event.data.title | default('通知') }}"
+          message: "{{ trigger.event.data.message | default('') }}"

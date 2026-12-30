@@ -1,0 +1,2881 @@
+# ==========================================================
+# HMP 2.0 设置体系（R2）：设置主页 + 显示与亮度 / 待机与屏保 / 个性化 / 声音 / 系统信息 / 硬件信息
+#   全部按 2.0 模拟器 480×320 坐标落地，分组标题→卡片 2px、卡片→卡片 10px
+#   bg_opa: 0% 透出 bottom_layer 全局壁纸；返回键统一 x8 y4 52×36 白色箭头
+# ==========================================================
+
+script:
+  # 设置页统一刷新：按当前全局变量回填滑块/开关/选项/系统信息（各页 on_load 调用）
+  - id: hmp_settings_refresh
+    then:
+      - lambda: |-
+          char b[32];
+          snprintf(b, sizeof(b), "%d%%", id(hmp_brightness)); lv_label_set_text(id(disp_bright_val), b);
+          lv_slider_set_value(id(disp_brightness_slider), id(hmp_brightness), LV_ANIM_OFF);
+          snprintf(b, sizeof(b), "%d%%", id(hmp_card_opa)); lv_label_set_text(id(card_opa_val), b);
+          lv_slider_set_value(id(card_opa_slider), id(hmp_card_opa), LV_ANIM_OFF);
+          snprintf(b, sizeof(b), "%d%%", id(hmp_alert_vol)); lv_label_set_text(id(sound_vol_val), b);
+          lv_slider_set_value(id(sound_vol_slider), id(hmp_alert_vol), LV_ANIM_OFF);
+          // 开关按钮底色 + 滑块位置
+          struct T { lv_obj_t* btn; lv_obj_t* knob; bool* val; } ts[] = {
+            {id(disp_night_btn), id(disp_night_knob), &id(hmp_night_mode)},
+            {id(disp_autonight_btn), id(disp_autonight_knob), &id(hmp_auto_night)},
+            {id(standby_auto_btn), id(standby_auto_knob), &id(hmp_auto_sleep)},
+            {id(standby_soff_track), id(standby_soff_knob), &id(hmp_auto_screen_off)},
+            {id(sound_touch_btn), id(sound_touch_knob), &id(hmp_touch_sound)},
+            {id(sound_voice_btn), id(sound_voice_knob), &id(hmp_voice_sound)},
+            {id(sound_notify_btn), id(sound_notify_knob), &id(hmp_notify_sound)},
+          };
+          // 拨动轨道关态：随主题但不随卡片透明度（透明 0% 时仍清晰可见）
+          const uint32_t off_card[6] = {hmp_pal::togg(0), hmp_pal::togg(1), hmp_pal::togg(2), hmp_pal::togg(3), hmp_pal::togg(4), hmp_pal::togg(5)};
+          int th = id(hmp_theme); if (th < 0 || th > 5) th = 0;
+          for (auto &t : ts) {
+            lv_obj_set_style_bg_color(t.btn, lv_color_hex(*t.val ? 0x2BD98B : off_card[th]), 0);
+            lv_obj_set_style_bg_opa(t.btn, LV_OPA_COVER, 0);
+            lv_obj_set_x(t.knob, *t.val ? 23 : 3);
+          }
+          // 选项组选中态：[选项按钮数组, 数量, 当前选中]
+          lv_obj_t* style_b[3] = {id(set_std_style_opt_0), id(set_std_style_opt_1), id(set_std_style_opt_2)};
+          lv_obj_t* time_b[3]  = {id(set_std_time_opt_0), id(set_std_time_opt_1), id(set_std_time_opt_2)};
+          lv_obj_t* wake_b[3]  = {id(set_std_wake_opt_0), id(set_std_wake_opt_1), id(set_std_wake_opt_2)};
+          lv_obj_t* theme_b[6] = {id(set_per_theme_opt_0), id(set_per_theme_opt_1), id(set_per_theme_opt_2), id(set_per_theme_opt_3), id(set_per_theme_opt_4), id(set_per_theme_opt_5)};
+          const uint32_t th_sel[6] = {0x2A5A8C, 0x3D4552, 0x2C5A44, 0x5B3E86, 0x6B4A1E, 0x6E2E45};
+          const uint32_t th_unsel[6] = {0x0F2038, 0x1B2026, 0x142B21, 0x211632, 0x241809, 0x251017};
+          const uint32_t th_edge[6] = {0x25476F, 0x363D48, 0x2C5040, 0x4E3868, 0x6B4E22, 0x6E3348};
+          const uint32_t th_acc[6]  = {0x4FC3F7, 0xAEB8C4, 0x59D98B, 0xB89CFF, 0xFFB74D, 0xFF7E9C};
+          // 选项组：底色 + 1px 框线同步跟随主题（含待机样式「环境/时钟/背景图」）
+          for (int i=0;i<3;i++) {
+            lv_obj_set_style_bg_color(style_b[i], lv_color_hex(i==id(hmp_standby_style)?th_sel[th]:th_unsel[th]), 0);
+            lv_obj_set_style_border_color(style_b[i], lv_color_hex(th_edge[th]), 0);
+          }
+          for (int i=0;i<3;i++) {
+            lv_obj_set_style_bg_color(time_b[i], lv_color_hex(i==id(hmp_sleep_timeout)?th_sel[th]:th_unsel[th]), 0);
+            lv_obj_set_style_border_color(time_b[i], lv_color_hex(th_edge[th]), 0);
+          }
+          // R84：自动熄屏开关所在胶囊随主题（未选中色系），拨动轨道/滑块由上面 ts[] 统一刷新
+          lv_obj_set_style_bg_color(id(standby_soff_btn), lv_color_hex(th_unsel[th]), 0);
+          lv_obj_set_style_border_color(id(standby_soff_btn), lv_color_hex(th_edge[th]), 0);
+          for (int i=0;i<3;i++) {
+            bool on = ((i==0 && id(hmp_wake_touch)) || (i==1 && id(hmp_wake_voice)) || (i==2 && id(hmp_wake_notify)));
+            lv_obj_set_style_bg_color(wake_b[i], lv_color_hex(on?th_sel[th]:th_unsel[th]), 0);
+            lv_obj_set_style_border_color(wake_b[i], lv_color_hex(th_edge[th]), 0);
+          }
+          for (int i=0;i<6;i++) {
+            lv_obj_set_style_bg_color(theme_b[i], lv_color_hex(i==th?th_sel[th]:th_unsel[th]), 0);
+            lv_obj_set_style_border_color(theme_b[i], lv_color_hex(th_edge[th]), 0);
+          }
+          lv_obj_t* wp_b[6] = {id(wp_btn_0), id(wp_btn_1), id(wp_btn_2), id(wp_btn_3), id(wp_btn_4), id(wp_btn_5)};
+          for (int i=0;i<6;i++) lv_obj_set_style_border_color(wp_b[i], lv_color_hex(i==id(hmp_wallpaper)?th_acc[th]:th_edge[th]), 0);
+          // R56：恢复出厂确认弹层随主题（卡片底/边 + 取消键底/边；卡片保持不透明保证可读性）
+          lv_obj_set_style_bg_color(id(hmp_fr_card), lv_color_hex(hmp_pal::card(th)), 0);
+          lv_obj_set_style_bg_opa(id(hmp_fr_card), LV_OPA_COVER, 0);
+          lv_obj_set_style_border_color(id(hmp_fr_card), lv_color_hex(hmp_pal::edge(th)), 0);
+          lv_obj_set_style_bg_color(id(hmp_fr_cancel), lv_color_hex(hmp_pal::sel(th)), 0);
+          lv_obj_set_style_bg_opa(id(hmp_fr_cancel), LV_OPA_COVER, 0);
+          lv_obj_set_style_border_color(id(hmp_fr_cancel), lv_color_hex(hmp_pal::acc(th)), 0);
+
+  # 系统信息真实数据：设备名/ID、固件版本、WiFi SSID/IP/MAC/信号、运行时长（本机实时数据）
+  - id: hmp_sysinfo_refresh
+    then:
+      - lambda: |-
+          if (!id(lvgl_ready)) return;
+          const char *dev = esphome::App.get_name().c_str();
+          static std::string last_dev, last_fw, last_ssid, last_ip, last_mac, last_rssi, last_up;
+          const std::string sdev = "HA移动面板";
+          const std::string sid(dev ? dev : "--");
+          if (sdev != last_dev) {
+            last_dev = sdev;
+            lv_label_set_text(id(sys_dev_name), sdev.c_str());
+            lv_label_set_text(id(sys_dev_id), sid.c_str());
+          }
+          const std::string fw = "v2.0.0 \xC2\xB7 20261230-R97";
+          if (fw != last_fw) { last_fw = fw; lv_label_set_text(id(sys_fw_ver), fw.c_str()); }
+          const std::string &ssid = id(hmp_wifi_ssid).state;
+          const std::string s_ssid = ssid.empty() ? "--" : ssid;
+          if (s_ssid != last_ssid) { last_ssid = s_ssid; lv_label_set_text(id(sys_ssid), s_ssid.c_str()); }
+          const std::string &ip = id(hmp_wifi_ip).state;
+          const std::string s_ip = ip.empty() ? "--" : ip;
+          if (s_ip != last_ip) { last_ip = s_ip; lv_label_set_text(id(sys_ip), s_ip.c_str()); }
+          static const std::string mac = esphome::get_mac_address_pretty();
+          if (mac != last_mac) { last_mac = mac; lv_label_set_text(id(sys_mac), mac.c_str()); }
+          char b[64];
+          const float rssi = id(hmp_wifi_rssi).state;
+          if (std::isfinite(rssi)) snprintf(b, sizeof(b), "%d dBm", (int) rssi);
+          else                     snprintf(b, sizeof(b), "--");
+          if (std::string(b) != last_rssi) { last_rssi = b; lv_label_set_text(id(sys_wifi), b); }
+          const int mins = (int) (id(hmp_uptime).state / 60.0f);
+          if (mins >= 1440)      snprintf(b, sizeof(b), "%d天%d小时", mins / 1440, (mins % 1440) / 60);
+          else if (mins >= 60)   snprintf(b, sizeof(b), "%d小时%d分", mins / 60, mins % 60);
+          else                   snprintf(b, sizeof(b), "%d分钟", mins);
+          if (std::string(b) != last_up) { last_up = b; lv_label_set_text(id(sys_uptime), b); }
+
+interval:
+  - interval: 2s
+    then:
+      - lambda: 'if (id(hmp_current_page) == 65 && !id(hmp_screen_off)) id(hmp_sysinfo_refresh).execute();'
+
+lvgl:
+  pages:
+    # ==================== 设置主页 ====================
+    - id: settings_page
+      bg_color: 0x0A0F18
+      bg_opa: 0%
+      scrollable: false
+      scrollbar_mode: "OFF"
+      on_load:
+        - lambda: "id(hmp_current_page) = 60;"
+        - script.execute: hmp_apply_cards
+      widgets:
+        - button:
+            x: 8
+            y: 4
+            width: 52
+            height: 36
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 8
+            pad_all: 0
+            on_press:
+              - lvgl.page.show: home_page
+            widgets:
+              - label:
+                  align: CENTER
+                  id: hmp_back_arrow_8
+                  text: "\U000F0141"
+                  text_font: mdi_icons_36
+                  text_color: 0xFFFFFF
+        - label:
+            text: "设置"
+            align: TOP_MID
+            y: 6
+            text_font: ui_font_large
+            text_color: 0xFFFFFF
+        - label:
+            id: settings_datetime
+            align: TOP_RIGHT
+            x: -12
+            y: 10
+            text: "21:00"
+            text_font: ui_font_medium
+            text_color: 0xFFFFFF
+        - label:
+            text: "显示"
+            align: TOP_LEFT
+            x: 18
+            y: 41
+            text_font: ui_font_small
+            text_color: 0x93A9C4
+        - obj:
+            x: 10
+            y: 58
+            width: 460
+            height: 112
+            bg_color: 0x142A48
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 10
+            pad_all: 0
+            scrollable: false
+            scrollbar_mode: "OFF"
+            widgets:
+              - button:
+                  x: 0
+                  y: 3
+                  width: 460
+                  height: 32
+                  bg_opa: 0%
+                  border_width: 0
+                  outline_width: 0
+                  radius: 0
+                  pad_all: 0
+                  on_press:
+                    - lvgl.page.show: settings_display
+                  widgets:
+                    - obj:
+                        x: 10
+                        align: LEFT_MID
+                        width: 26
+                        height: 26
+                        bg_color: 0x204A78
+                        border_width: 0
+                        outline_width: 0
+                        radius: 5
+                        pad_all: 0
+                        widgets:
+                          - label:
+                              align: CENTER
+                              text: "\U000F0599"
+                              text_font: mdi_icons
+                              text_color: 0xFFFFFF
+                    - label:
+                        text: "显示与亮度"
+                        x: 48
+                        y: -8
+                        align: LEFT_MID
+                        text_font: ui_font_medium
+                        text_color: 0xFFFFFF
+                    - label:
+                        text: "亮度 · 夜间模式"
+                        x: 48
+                        y: 8
+                        align: LEFT_MID
+                        text_font: ui_font_small
+                        text_color: 0x93A9C4
+                    - label:
+                        text: "\U000F0142"
+                        x: -12
+                        align: RIGHT_MID
+                        text_font: mdi_icons
+                        text_color: 0x93A9C4
+              - button:
+                  x: 0
+                  y: 38
+                  width: 460
+                  height: 32
+                  bg_opa: 0%
+                  border_width: 0
+                  outline_width: 0
+                  radius: 0
+                  pad_all: 0
+                  on_press:
+                    - lvgl.page.show: settings_standby
+                  widgets:
+                    - obj:
+                        x: 10
+                        align: LEFT_MID
+                        width: 26
+                        height: 26
+                        bg_color: 0x204A78
+                        border_width: 0
+                        outline_width: 0
+                        radius: 5
+                        pad_all: 0
+                        widgets:
+                          - label:
+                              align: CENTER
+                              text: "\U000F0594"
+                              text_font: mdi_icons
+                              text_color: 0xFFFFFF
+                    - label:
+                        text: "待机与屏保"
+                        x: 48
+                        y: -8
+                        align: LEFT_MID
+                        text_font: ui_font_medium
+                        text_color: 0xFFFFFF
+                    - label:
+                        text: "屏保 · 唤醒"
+                        x: 48
+                        y: 8
+                        align: LEFT_MID
+                        text_font: ui_font_small
+                        text_color: 0x93A9C4
+                    - label:
+                        text: "\U000F0142"
+                        x: -12
+                        align: RIGHT_MID
+                        text_font: mdi_icons
+                        text_color: 0x93A9C4
+              - button:
+                  x: 0
+                  y: 73
+                  width: 460
+                  height: 32
+                  bg_opa: 0%
+                  border_width: 0
+                  outline_width: 0
+                  radius: 0
+                  pad_all: 0
+                  on_press:
+                    - lvgl.page.show: settings_personal
+                  widgets:
+                    - obj:
+                        x: 10
+                        align: LEFT_MID
+                        width: 26
+                        height: 26
+                        bg_color: 0x204A78
+                        border_width: 0
+                        outline_width: 0
+                        radius: 5
+                        pad_all: 0
+                        widgets:
+                          - label:
+                              align: CENTER
+                              text: "\U000F0004"
+                              text_font: mdi_icons
+                              text_color: 0xFFFFFF
+                    - label:
+                        text: "个性化"
+                        x: 48
+                        y: -8
+                        align: LEFT_MID
+                        text_font: ui_font_medium
+                        text_color: 0xFFFFFF
+                    - label:
+                        text: "主题 · 壁纸"
+                        x: 48
+                        y: 8
+                        align: LEFT_MID
+                        text_font: ui_font_small
+                        text_color: 0x93A9C4
+                    - label:
+                        text: "\U000F0142"
+                        x: -12
+                        align: RIGHT_MID
+                        text_font: mdi_icons
+                        text_color: 0x93A9C4
+        - label:
+            text: "系统"
+            align: TOP_LEFT
+            x: 18
+            y: 173
+            text_font: ui_font_small
+            text_color: 0x93A9C4
+        - obj:
+            x: 10
+            y: 190
+            width: 460
+            height: 77
+            bg_color: 0x142A48
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 10
+            pad_all: 0
+            scrollable: false
+            scrollbar_mode: "OFF"
+            widgets:
+              - button:
+                  x: 0
+                  y: 3
+                  width: 460
+                  height: 32
+                  bg_opa: 0%
+                  border_width: 0
+                  outline_width: 0
+                  radius: 0
+                  pad_all: 0
+                  on_press:
+                    - lvgl.page.show: settings_sound
+                  widgets:
+                    - obj:
+                        x: 10
+                        align: LEFT_MID
+                        width: 26
+                        height: 26
+                        bg_color: 0x204A78
+                        border_width: 0
+                        outline_width: 0
+                        radius: 5
+                        pad_all: 0
+                        widgets:
+                          - label:
+                              align: CENTER
+                              text: "\U000F057E"
+                              text_font: mdi_icons
+                              text_color: 0xFFFFFF
+                    - label:
+                        text: "声音"
+                        x: 48
+                        y: -8
+                        align: LEFT_MID
+                        text_font: ui_font_medium
+                        text_color: 0xFFFFFF
+                    - label:
+                        text: "音量 · 触摸音 · 提示音"
+                        x: 48
+                        y: 8
+                        align: LEFT_MID
+                        text_font: ui_font_small
+                        text_color: 0x93A9C4
+                    - label:
+                        text: "\U000F0142"
+                        x: -12
+                        align: RIGHT_MID
+                        text_font: mdi_icons
+                        text_color: 0x93A9C4
+              - button:
+                  x: 0
+                  y: 38
+                  width: 460
+                  height: 32
+                  bg_opa: 0%
+                  border_width: 0
+                  outline_width: 0
+                  radius: 0
+                  pad_all: 0
+                  on_press:
+                    - lvgl.page.show: settings_system
+                  widgets:
+                    - obj:
+                        x: 10
+                        align: LEFT_MID
+                        width: 26
+                        height: 26
+                        bg_color: 0x204A78
+                        border_width: 0
+                        outline_width: 0
+                        radius: 5
+                        pad_all: 0
+                        widgets:
+                          - label:
+                              align: CENTER
+                              text: "\U000F02FD"
+                              text_font: mdi_icons
+                              text_color: 0xFFFFFF
+                    - label:
+                        text: "系统信息"
+                        x: 48
+                        y: -8
+                        align: LEFT_MID
+                        text_font: ui_font_medium
+                        text_color: 0xFFFFFF
+                    - label:
+                        text: "设备 · 网络 · 硬件"
+                        x: 48
+                        y: 8
+                        align: LEFT_MID
+                        text_font: ui_font_small
+                        text_color: 0x93A9C4
+                    - label:
+                        text: "\U000F0142"
+                        x: -12
+                        align: RIGHT_MID
+                        text_font: mdi_icons
+                        text_color: 0x93A9C4
+        - button:
+            x: 10
+            y: 278
+            width: 460
+            height: 32
+            bg_color: 0x2BD98B
+            border_width: 0
+            outline_width: 0
+            radius: 16
+            pad_all: 0
+            on_press:
+              - script.execute: hmp_apply_look
+              - lvgl.page.show: home_page
+            widgets:
+              - label:
+                  align: CENTER
+                  text: "保存并退出"
+                  text_font: ui_font_medium
+                  text_color: 0x04140C
+    # ==================== 显示与亮度 ====================
+    - id: settings_display
+      bg_color: 0x0A0F18
+      bg_opa: 0%
+      scrollable: false
+      scrollbar_mode: "OFF"
+      on_load:
+        - lambda: "id(hmp_current_page) = 61;"
+        - script.execute: hmp_apply_cards
+        - script.execute: hmp_settings_refresh
+      widgets:
+        - button:
+            x: 8
+            y: 4
+            width: 52
+            height: 36
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 8
+            pad_all: 0
+            on_press:
+              - lvgl.page.show: settings_page
+            widgets:
+              - label:
+                  align: CENTER
+                  id: hmp_back_arrow_9
+                  text: "\U000F0141"
+                  text_font: mdi_icons_36
+                  text_color: 0xFFFFFF
+        - label:
+            text: "显示与亮度"
+            align: TOP_MID
+            y: 6
+            text_font: ui_font_large
+            text_color: 0xFFFFFF
+        - label:
+            id: settings_display_datetime
+            align: TOP_RIGHT
+            x: -12
+            y: 10
+            text: "21:00"
+            text_font: ui_font_medium
+            text_color: 0xFFFFFF
+        - obj:
+            x: 10
+            y: 56
+            width: 460
+            height: 70
+            bg_color: 0x142A48
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 8
+            pad_all: 0
+            scrollable: false
+            scrollbar_mode: "OFF"
+            widgets:
+              - obj:
+                  x: 10
+                  y: 13
+                  width: 30
+                  height: 30
+                  bg_color: 0x204A78
+                  border_width: 0
+                  outline_width: 0
+                  radius: 5
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "\U000F00E0"
+                        text_font: mdi_icons
+                        text_color: 0xFFFFFF
+              - label:
+                  text: "屏幕亮度"
+                  align: TOP_LEFT
+                  x: 50
+                  y: 15
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+              - obj:
+                  align: TOP_RIGHT
+                  x: -10
+                  y: 13
+                  width: 61
+                  height: 26
+                  bg_color: 0x1D4372
+                  border_width: 1
+                  border_color: 0x34557A
+                  outline_width: 0
+                  radius: 5
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        id: disp_bright_val
+                        align: CENTER
+                        text: "100%"
+                        text_font: ui_font_medium
+                        text_color: 0xFFFFFF
+              - slider:
+                  id: disp_brightness_slider
+                  x: 18
+                  y: 54
+                  width: 424
+                  height: 6
+                  min_value: 0
+                  max_value: 100
+                  value: 100
+                  bg_color: 0x23384F
+                  border_width: 0
+                  outline_width: 0
+                  radius: 3
+                  indicator:
+                    bg_color: 0x4FC3F7
+                    radius: 3
+                  knob:
+                    pad_all: 4
+                    bg_color: 0xFFFFFF
+                    radius: 8
+                  on_value:
+                    - lambda: |-
+                        int v = (int) x;
+                        id(hmp_brightness) = v;
+                        char b[16]; snprintf(b, sizeof(b), "%d%%", v);
+                        lv_label_set_text(id(disp_bright_val), b);
+                        id(hmp_apply_brightness).execute();
+        - obj:
+            x: 10
+            y: 136
+            width: 460
+            height: 70
+            bg_color: 0x142A48
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 8
+            pad_all: 0
+            scrollable: false
+            scrollbar_mode: "OFF"
+            widgets:
+              - obj:
+                  x: 10
+                  y: 13
+                  width: 30
+                  height: 30
+                  bg_color: 0x204A78
+                  border_width: 0
+                  outline_width: 0
+                  radius: 5
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "\U000F05CC"
+                        text_font: mdi_icons
+                        text_color: 0xFFFFFF
+              - label:
+                  text: "卡片透明度"
+                  align: TOP_LEFT
+                  x: 50
+                  y: 15
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+              - obj:
+                  align: TOP_RIGHT
+                  x: -10
+                  y: 13
+                  width: 61
+                  height: 26
+                  bg_color: 0x1D4372
+                  border_width: 1
+                  border_color: 0x34557A
+                  outline_width: 0
+                  radius: 5
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        id: card_opa_val
+                        align: CENTER
+                        text: "80%"
+                        text_font: ui_font_medium
+                        text_color: 0xFFFFFF
+              - slider:
+                  id: card_opa_slider
+                  x: 18
+                  y: 54
+                  width: 424
+                  height: 6
+                  min_value: 0
+                  max_value: 100
+                  value: 80
+                  bg_color: 0x23384F
+                  border_width: 0
+                  outline_width: 0
+                  radius: 3
+                  indicator:
+                    bg_color: 0x4FC3F7
+                    radius: 3
+                  knob:
+                    pad_all: 4
+                    bg_color: 0xFFFFFF
+                    radius: 8
+                  on_value:
+                    - lambda: |-
+                        int v = (int) x;
+                        id(hmp_card_opa) = v;
+                        char b[16]; snprintf(b, sizeof(b), "%d%%", v);
+                        lv_label_set_text(id(card_opa_val), b);
+                    - script.execute: hmp_apply_cards
+        - obj:
+            x: 10
+            y: 216
+            width: 460
+            height: 40
+            bg_color: 0x142A48
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 8
+            pad_all: 0
+            scrollable: false
+            scrollbar_mode: "OFF"
+            widgets:
+              - obj:
+                  x: 10
+                  align: LEFT_MID
+                  width: 30
+                  height: 30
+                  bg_color: 0x204A78
+                  border_width: 0
+                  outline_width: 0
+                  radius: 5
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "\U000F0594"
+                        text_font: mdi_icons
+                        text_color: 0xFFFFFF
+              - label:
+                  text: "夜间模式"
+                  x: 50
+                  y: -9
+                  align: LEFT_MID
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+              - label:
+                  text: "手动降亮至 75%"
+                  x: 50
+                  y: 9
+                  align: LEFT_MID
+                  text_font: ui_font_small
+                  text_color: 0x93A9C4
+              - button:
+                  id: disp_night_btn
+                  align: RIGHT_MID
+                  x: -10
+                  width: 46
+                  height: 26
+                  bg_color: 0x33445E
+                  border_width: 0
+                  outline_width: 0
+                  radius: 13
+                  pad_all: 0
+                  on_press:
+                    - lambda: |-
+                        id(hmp_night_mode) = !id(hmp_night_mode);
+                        lv_obj_set_style_bg_color(id(disp_night_btn), lv_color_hex(id(hmp_night_mode) ? 0x2BD98B : hmp_pal::togg(id(hmp_theme))), 0);
+                        id(hmp_apply_cards)->execute();
+                        lv_obj_set_x(id(disp_night_knob), id(hmp_night_mode) ? 23 : 3);
+                    - script.execute: hmp_apply_brightness
+                  widgets:
+                    - obj:
+                        id: disp_night_knob
+                        clickable: false
+                        x: 3
+                        align: LEFT_MID
+                        width: 20
+                        height: 20
+                        bg_color: 0xFFFFFF
+                        border_width: 0
+                        outline_width: 0
+                        radius: 10
+                        pad_all: 0
+        - obj:
+            x: 10
+            y: 266
+            width: 460
+            height: 40
+            bg_color: 0x142A48
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 8
+            pad_all: 0
+            scrollable: false
+            scrollbar_mode: "OFF"
+            widgets:
+              - obj:
+                  x: 10
+                  align: LEFT_MID
+                  width: 30
+                  height: 30
+                  bg_color: 0x204A78
+                  border_width: 0
+                  outline_width: 0
+                  radius: 5
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "\U000F0599"
+                        text_font: mdi_icons
+                        text_color: 0xFFFFFF
+              - label:
+                  text: "自动夜间模式"
+                  x: 50
+                  y: -9
+                  align: LEFT_MID
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+              - label:
+                  text: "22:00–6:00 按系统时间生效"
+                  x: 50
+                  y: 9
+                  align: LEFT_MID
+                  text_font: ui_font_small
+                  text_color: 0x93A9C4
+              - button:
+                  id: disp_autonight_btn
+                  align: RIGHT_MID
+                  x: -10
+                  width: 46
+                  height: 26
+                  bg_color: 0x33445E
+                  border_width: 0
+                  outline_width: 0
+                  radius: 13
+                  pad_all: 0
+                  on_press:
+                    - lambda: |-
+                        id(hmp_auto_night) = !id(hmp_auto_night);
+                        lv_obj_set_style_bg_color(id(disp_autonight_btn), lv_color_hex(id(hmp_auto_night) ? 0x2BD98B : hmp_pal::togg(id(hmp_theme))), 0);
+                        id(hmp_apply_cards)->execute();
+                        lv_obj_set_x(id(disp_autonight_knob), id(hmp_auto_night) ? 23 : 3);
+                    - script.execute: hmp_apply_brightness
+                  widgets:
+                    - obj:
+                        id: disp_autonight_knob
+                        clickable: false
+                        x: 3
+                        align: LEFT_MID
+                        width: 20
+                        height: 20
+                        bg_color: 0xFFFFFF
+                        border_width: 0
+                        outline_width: 0
+                        radius: 10
+                        pad_all: 0
+    # ==================== 待机与屏保 ====================
+    - id: settings_standby
+      bg_color: 0x0A0F18
+      bg_opa: 0%
+      scrollable: false
+      scrollbar_mode: "OFF"
+      on_load:
+        - lambda: "id(hmp_current_page) = 62;"
+        - script.execute: hmp_apply_cards
+        - script.execute: hmp_settings_refresh
+      widgets:
+        - button:
+            x: 8
+            y: 4
+            width: 52
+            height: 36
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 8
+            pad_all: 0
+            on_press:
+              - lvgl.page.show: settings_page
+            widgets:
+              - label:
+                  align: CENTER
+                  id: hmp_back_arrow_10
+                  text: "\U000F0141"
+                  text_font: mdi_icons_36
+                  text_color: 0xFFFFFF
+        - label:
+            text: "待机与屏保"
+            align: TOP_MID
+            y: 6
+            text_font: ui_font_large
+            text_color: 0xFFFFFF
+        - label:
+            id: settings_standby_datetime
+            align: TOP_RIGHT
+            x: -12
+            y: 10
+            text: "21:00"
+            text_font: ui_font_medium
+            text_color: 0xFFFFFF
+        # R51：待机样式分组字上移至标题下方（y41，与预览一致），下方三张卡片整体上移 16px；
+        # R55：标题→卡片统一 17px（待机样式41→58 / 熄屏超时164→181 / 唤醒方式234→251），与其它设置页一致
+        - label:
+            text: "待机样式"
+            align: TOP_LEFT
+            x: 18
+            y: 41
+            text_font: ui_font_small
+            text_color: 0x93A9C4
+        - obj:
+            x: 10
+            y: 58
+            width: 460
+            height: 44
+            bg_color: 0x142A48
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 8
+            pad_all: 0
+            scrollable: false
+            scrollbar_mode: "OFF"
+            widgets:
+              - obj:
+                  x: 10
+                  align: LEFT_MID
+                  width: 30
+                  height: 30
+                  bg_color: 0x204A78
+                  border_width: 0
+                  outline_width: 0
+                  radius: 5
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "\U000F0594"
+                        text_font: mdi_icons
+                        text_color: 0xFFFFFF
+              - label:
+                  text: "待机屏保"
+                  x: 50
+                  y: -9
+                  align: LEFT_MID
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+              - label:
+                  text: "无操作超时后自动进入"
+                  x: 50
+                  y: 9
+                  align: LEFT_MID
+                  text_font: ui_font_small
+                  text_color: 0x93A9C4
+              - button:
+                  id: standby_auto_btn
+                  align: RIGHT_MID
+                  x: -10
+                  width: 46
+                  height: 26
+                  bg_color: 0x33445E
+                  border_width: 0
+                  outline_width: 0
+                  radius: 13
+                  pad_all: 0
+                  on_press:
+                    - lambda: |-
+                        id(hmp_auto_sleep) = !id(hmp_auto_sleep);
+                        lv_obj_set_style_bg_color(id(standby_auto_btn), lv_color_hex(id(hmp_auto_sleep) ? 0x2BD98B : hmp_pal::togg(id(hmp_theme))), 0);
+                        id(hmp_apply_cards)->execute();
+                        lv_obj_set_x(id(standby_auto_knob), id(hmp_auto_sleep) ? 23 : 3);
+                        // 同步固件内部自动熄屏状态（不暴露 HA，仅内部使用）
+                        if (id(hmp_auto_sleep)) id(hmp_auto_sleep_sw).turn_on();
+                        else id(hmp_auto_sleep_sw).turn_off();
+                  widgets:
+                    - obj:
+                        id: standby_auto_knob
+                        clickable: false
+                        x: 3
+                        align: LEFT_MID
+                        width: 20
+                        height: 20
+                        bg_color: 0xFFFFFF
+                        border_width: 0
+                        outline_width: 0
+                        radius: 10
+                        pad_all: 0
+        - obj:
+            x: 10
+            y: 112
+            width: 460
+            height: 44
+            bg_color: 0x142A48
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 8
+            pad_all: 0
+            scrollable: false
+            scrollbar_mode: "OFF"
+            widgets:
+              - button:
+                  id: set_std_style_opt_0
+                  x: 12
+                  y: 6
+                  width: 140
+                  height: 30
+                  bg_color: 0x0F2038
+                  border_width: 1
+                  border_color: 0x25476F
+                  outline_width: 0
+                  radius: 6
+                  pad_all: 0
+                  on_press:
+                    - lambda: |-
+                        id(hmp_standby_style) = 0;
+                        id(hmp_settings_refresh).execute();
+                  widgets:
+                    - label:
+                        text: "环境"
+                        align: CENTER
+                        text_font: ui_font_medium
+                        text_color: 0x93A9C4
+              - button:
+                  id: set_std_style_opt_1
+                  x: 160
+                  y: 6
+                  width: 140
+                  height: 30
+                  bg_color: 0x0F2038
+                  border_width: 1
+                  border_color: 0x25476F
+                  outline_width: 0
+                  radius: 6
+                  pad_all: 0
+                  on_press:
+                    - lambda: |-
+                        id(hmp_standby_style) = 1;
+                        id(hmp_settings_refresh).execute();
+                  widgets:
+                    - label:
+                        text: "时钟"
+                        align: CENTER
+                        text_font: ui_font_medium
+                        text_color: 0x93A9C4
+              - button:
+                  id: set_std_style_opt_2
+                  x: 308
+                  y: 6
+                  width: 140
+                  height: 30
+                  bg_color: 0x0F2038
+                  border_width: 1
+                  border_color: 0x25476F
+                  outline_width: 0
+                  radius: 6
+                  pad_all: 0
+                  on_press:
+                    - lambda: |-
+                        id(hmp_standby_style) = 2;
+                        id(hmp_settings_refresh).execute();
+                  widgets:
+                    - label:
+                        text: "背景图"
+                        align: CENTER
+                        text_font: ui_font_medium
+                        text_color: 0x93A9C4
+        - label:
+            text: "待机超时"
+            align: TOP_LEFT
+            x: 18
+            y: 164
+            text_font: ui_font_small
+            text_color: 0x93A9C4
+        - obj:
+            x: 10
+            y: 181
+            width: 460
+            height: 44
+            bg_color: 0x142A48
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 8
+            pad_all: 0
+            scrollable: false
+            scrollbar_mode: "OFF"
+            widgets:
+              - button:
+                  id: set_std_time_opt_0
+                  x: 6
+                  y: 6
+                  width: 94
+                  height: 30
+                  bg_color: 0x0F2038
+                  border_width: 1
+                  border_color: 0x25476F
+                  outline_width: 0
+                  radius: 6
+                  pad_all: 0
+                  on_press:
+                    - lambda: |-
+                        id(hmp_sleep_timeout) = 0;
+                        auto call = id(hmp_sleep_timeout_num).make_call();
+                        call.set_value(60.0f);
+                        call.perform();
+                        id(hmp_settings_refresh).execute();
+                  widgets:
+                    - label:
+                        text: "1分钟"
+                        align: CENTER
+                        text_font: ui_font_medium
+                        text_color: 0x93A9C4
+              - button:
+                  id: set_std_time_opt_1
+                  x: 106
+                  y: 6
+                  width: 94
+                  height: 30
+                  bg_color: 0x0F2038
+                  border_width: 1
+                  border_color: 0x25476F
+                  outline_width: 0
+                  radius: 6
+                  pad_all: 0
+                  on_press:
+                    - lambda: |-
+                        id(hmp_sleep_timeout) = 1;
+                        auto call = id(hmp_sleep_timeout_num).make_call();
+                        call.set_value(180.0f);
+                        call.perform();
+                        id(hmp_settings_refresh).execute();
+                  widgets:
+                    - label:
+                        text: "3分钟"
+                        align: CENTER
+                        text_font: ui_font_medium
+                        text_color: 0x93A9C4
+              - button:
+                  id: set_std_time_opt_2
+                  x: 206
+                  y: 6
+                  width: 94
+                  height: 30
+                  bg_color: 0x0F2038
+                  border_width: 1
+                  border_color: 0x25476F
+                  outline_width: 0
+                  radius: 6
+                  pad_all: 0
+                  on_press:
+                    - lambda: |-
+                        id(hmp_sleep_timeout) = 2;
+                        auto call = id(hmp_sleep_timeout_num).make_call();
+                        call.set_value(300.0f);
+                        call.perform();
+                        id(hmp_settings_refresh).execute();
+                  widgets:
+                    - label:
+                        text: "5分钟"
+                        align: CENTER
+                        text_font: ui_font_medium
+                        text_color: 0x93A9C4
+              # R84（参照 HCP R21）：原第 4 档「从不」改为独立「自动熄屏」开关
+              #   开：到点先进入待机屏保，再过同等时长熄屏（关背光+暂停 LVGL），默认开
+              #   关：到点只进入待机屏保、永不关背光；要完全不待机则关上方「待机屏保」开关
+              - button:
+                  id: standby_soff_btn
+                  x: 306
+                  y: 6
+                  width: 148
+                  height: 30
+                  bg_color: 0x0F2038
+                  border_width: 1
+                  border_color: 0x25476F
+                  outline_width: 0
+                  radius: 6
+                  pad_all: 0
+                  on_press:
+                    - lambda: |-
+                        id(hmp_auto_screen_off) = !id(hmp_auto_screen_off);
+                        id(hmp_settings_refresh).execute();
+                  widgets:
+                    - label:
+                        text: "自动熄屏"
+                        align: LEFT_MID
+                        x: 10
+                        text_font: ui_font_medium
+                        text_color: 0xFFFFFF
+                    - obj:
+                        id: standby_soff_track
+                        clickable: false
+                        align: RIGHT_MID
+                        x: -6
+                        width: 46
+                        height: 26
+                        bg_color: 0x33445E
+                        border_width: 0
+                        outline_width: 0
+                        radius: 13
+                        pad_all: 0
+                        widgets:
+                          - obj:
+                              id: standby_soff_knob
+                              clickable: false
+                              x: 3
+                              align: LEFT_MID
+                              width: 20
+                              height: 20
+                              bg_color: 0xFFFFFF
+                              border_width: 0
+                              outline_width: 0
+                              radius: 10
+                              pad_all: 0
+        - label:
+            text: "唤醒方式（可多选）"
+            align: TOP_LEFT
+            x: 18
+            y: 234
+            text_font: ui_font_small
+            text_color: 0x93A9C4
+        - obj:
+            x: 10
+            y: 251
+            width: 460
+            height: 44
+            bg_color: 0x142A48
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 8
+            pad_all: 0
+            scrollable: false
+            scrollbar_mode: "OFF"
+            widgets:
+              - button:
+                  id: set_std_wake_opt_0
+                  x: 12
+                  y: 6
+                  width: 140
+                  height: 30
+                  bg_color: 0x0F2038
+                  border_width: 1
+                  border_color: 0x25476F
+                  outline_width: 0
+                  radius: 6
+                  pad_all: 0
+                  on_press:
+                    - lambda: |-
+                        id(hmp_wake_touch) = !id(hmp_wake_touch);
+                        if (!id(hmp_wake_touch) && !id(hmp_wake_voice) && !id(hmp_wake_notify)) id(hmp_wake_touch) = true;
+                        id(hmp_settings_refresh).execute();
+                  widgets:
+                    - label:
+                        text: "触摸"
+                        align: CENTER
+                        text_font: ui_font_medium
+                        text_color: 0x93A9C4
+              - button:
+                  id: set_std_wake_opt_1
+                  x: 160
+                  y: 6
+                  width: 140
+                  height: 30
+                  bg_color: 0x0F2038
+                  border_width: 1
+                  border_color: 0x25476F
+                  outline_width: 0
+                  radius: 6
+                  pad_all: 0
+                  on_press:
+                    - lambda: |-
+                        id(hmp_wake_voice) = !id(hmp_wake_voice);
+                        if (!id(hmp_wake_touch) && !id(hmp_wake_voice) && !id(hmp_wake_notify)) id(hmp_wake_voice) = true;
+                        id(hmp_settings_refresh).execute();
+                  widgets:
+                    - label:
+                        text: "语音"
+                        align: CENTER
+                        text_font: ui_font_medium
+                        text_color: 0x93A9C4
+              - button:
+                  id: set_std_wake_opt_2
+                  x: 308
+                  y: 6
+                  width: 140
+                  height: 30
+                  bg_color: 0x0F2038
+                  border_width: 1
+                  border_color: 0x25476F
+                  outline_width: 0
+                  radius: 6
+                  pad_all: 0
+                  on_press:
+                    - lambda: |-
+                        id(hmp_wake_notify) = !id(hmp_wake_notify);
+                        if (!id(hmp_wake_touch) && !id(hmp_wake_voice) && !id(hmp_wake_notify)) id(hmp_wake_notify) = true;
+                        id(hmp_settings_refresh).execute();
+                  widgets:
+                    - label:
+                        text: "通知"
+                        align: CENTER
+                        text_font: ui_font_medium
+                        text_color: 0x93A9C4
+    # ==================== 个性化 ====================
+    - id: settings_personal
+      bg_color: 0x0A0F18
+      bg_opa: 0%
+      scrollable: false
+      scrollbar_mode: "OFF"
+      on_load:
+        - lambda: "id(hmp_current_page) = 63;"
+        - script.execute: hmp_apply_cards
+        - script.execute: hmp_settings_refresh
+      widgets:
+        - button:
+            x: 8
+            y: 4
+            width: 52
+            height: 36
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 8
+            pad_all: 0
+            on_press:
+              - lvgl.page.show: settings_page
+            widgets:
+              - label:
+                  align: CENTER
+                  id: hmp_back_arrow_11
+                  text: "\U000F0141"
+                  text_font: mdi_icons_36
+                  text_color: 0xFFFFFF
+        - label:
+            text: "个性化"
+            align: TOP_MID
+            y: 6
+            text_font: ui_font_large
+            text_color: 0xFFFFFF
+        - label:
+            id: settings_personal_datetime
+            align: TOP_RIGHT
+            x: -12
+            y: 10
+            text: "21:00"
+            text_font: ui_font_medium
+            text_color: 0xFFFFFF
+        - label:
+            text: "主题"
+            align: TOP_LEFT
+            x: 18
+            y: 41
+            text_font: ui_font_small
+            text_color: 0x93A9C4
+        - obj:
+            x: 10
+            y: 58
+            width: 460
+            height: 44
+            bg_color: 0x142A48
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 8
+            pad_all: 0
+            scrollable: false
+            scrollbar_mode: "OFF"
+            widgets:
+              - button:
+                  id: set_per_theme_opt_0
+                  x: 6
+                  y: 6
+                  width: 70
+                  height: 30
+                  bg_color: 0x0F2038
+                  border_width: 1
+                  border_color: 0x25476F
+                  outline_width: 0
+                  radius: 6
+                  pad_all: 0
+                  on_press:
+                    - lambda: |-
+                        id(hmp_theme) = 0;
+                        id(hmp_apply_theme).execute();
+                        id(hmp_apply_cards).execute();
+                        id(hmp_settings_refresh).execute();
+                  widgets:
+                    - label:
+                        text: "深蓝"
+                        align: CENTER
+                        text_font: ui_font_medium
+                        text_color: 0x93A9C4
+              - button:
+                  id: set_per_theme_opt_1
+                  x: 81
+                  y: 6
+                  width: 70
+                  height: 30
+                  bg_color: 0x0F2038
+                  border_width: 1
+                  border_color: 0x25476F
+                  outline_width: 0
+                  radius: 6
+                  pad_all: 0
+                  on_press:
+                    - lambda: |-
+                        id(hmp_theme) = 1;
+                        id(hmp_apply_theme).execute();
+                        id(hmp_apply_cards).execute();
+                        id(hmp_settings_refresh).execute();
+                  widgets:
+                    - label:
+                        text: "灰黑"
+                        align: CENTER
+                        text_font: ui_font_medium
+                        text_color: 0x93A9C4
+              - button:
+                  id: set_per_theme_opt_2
+                  x: 156
+                  y: 6
+                  width: 70
+                  height: 30
+                  bg_color: 0x0F2038
+                  border_width: 1
+                  border_color: 0x25476F
+                  outline_width: 0
+                  radius: 6
+                  pad_all: 0
+                  on_press:
+                    - lambda: |-
+                        id(hmp_theme) = 2;
+                        id(hmp_apply_theme).execute();
+                        id(hmp_apply_cards).execute();
+                        id(hmp_settings_refresh).execute();
+                  widgets:
+                    - label:
+                        text: "墨绿"
+                        align: CENTER
+                        text_font: ui_font_medium
+                        text_color: 0x93A9C4
+              - button:
+                  id: set_per_theme_opt_3
+                  x: 231
+                  y: 6
+                  width: 70
+                  height: 30
+                  bg_color: 0x0F2038
+                  border_width: 1
+                  border_color: 0x25476F
+                  outline_width: 0
+                  radius: 6
+                  pad_all: 0
+                  on_press:
+                    - lambda: |-
+                        id(hmp_theme) = 3;
+                        id(hmp_apply_theme).execute();
+                        id(hmp_apply_cards).execute();
+                        id(hmp_settings_refresh).execute();
+                  widgets:
+                    - label:
+                        text: "暮紫"
+                        align: CENTER
+                        text_font: ui_font_medium
+                        text_color: 0x93A9C4
+              - button:
+                  id: set_per_theme_opt_4
+                  x: 306
+                  y: 6
+                  width: 70
+                  height: 30
+                  bg_color: 0x0F2038
+                  border_width: 1
+                  border_color: 0x25476F
+                  outline_width: 0
+                  radius: 6
+                  pad_all: 0
+                  on_press:
+                    - lambda: |-
+                        id(hmp_theme) = 4;
+                        id(hmp_apply_theme).execute();
+                        id(hmp_apply_cards).execute();
+                        id(hmp_settings_refresh).execute();
+                  widgets:
+                    - label:
+                        text: "琥珀"
+                        align: CENTER
+                        text_font: ui_font_medium
+                        text_color: 0x93A9C4
+              - button:
+                  id: set_per_theme_opt_5
+                  x: 381
+                  y: 6
+                  width: 70
+                  height: 30
+                  bg_color: 0x0F2038
+                  border_width: 1
+                  border_color: 0x25476F
+                  outline_width: 0
+                  radius: 6
+                  pad_all: 0
+                  on_press:
+                    - lambda: |-
+                        id(hmp_theme) = 5;
+                        id(hmp_apply_theme).execute();
+                        id(hmp_apply_cards).execute();
+                        id(hmp_settings_refresh).execute();
+                  widgets:
+                    - label:
+                        text: "酒红"
+                        align: CENTER
+                        text_font: ui_font_medium
+                        text_color: 0x93A9C4
+        - label:
+            text: "壁纸"
+            align: TOP_LEFT
+            x: 18
+            y: 110
+            text_font: ui_font_small
+            text_color: 0x93A9C4
+        - button:
+            id: wp_btn_0
+            x: 20
+            y: 126
+            width: 140
+            height: 76
+            bg_color: 0x142A48
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 6
+            pad_all: 0
+            clip_corner: true
+            on_press:
+              - lambda: "id(hmp_wallpaper) = 0;"
+              - script.execute: hmp_apply_wallpaper
+              - script.execute: hmp_settings_refresh
+            widgets:
+              - image:
+                  src: bg_starry
+                  x: 0
+                  y: 0
+                  clickable: false
+              - label:
+                  text: "星空"
+                  align: BOTTOM_MID
+                  y: -4
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+        - button:
+            id: wp_btn_1
+            x: 170
+            y: 126
+            width: 140
+            height: 76
+            bg_color: 0x142A48
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 6
+            pad_all: 0
+            clip_corner: true
+            on_press:
+              - lambda: "id(hmp_wallpaper) = 1;"
+              - script.execute: hmp_apply_wallpaper
+              - script.execute: hmp_settings_refresh
+            widgets:
+              - image:
+                  src: bg_mountain
+                  x: 0
+                  y: 0
+                  clickable: false
+              - label:
+                  text: "山水"
+                  align: BOTTOM_MID
+                  y: -4
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+        - button:
+            id: wp_btn_2
+            x: 320
+            y: 126
+            width: 140
+            height: 76
+            bg_color: 0x142A48
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 6
+            pad_all: 0
+            clip_corner: true
+            on_press:
+              - lambda: "id(hmp_wallpaper) = 2;"
+              - script.execute: hmp_apply_wallpaper
+              - script.execute: hmp_settings_refresh
+            widgets:
+              - image:
+                  src: bg_aurora
+                  x: 0
+                  y: 0
+                  clickable: false
+              - label:
+                  text: "极光"
+                  align: BOTTOM_MID
+                  y: -4
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+        - button:
+            id: wp_btn_3
+            x: 20
+            y: 210
+            width: 140
+            height: 76
+            bg_color: 0x142A48
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 6
+            pad_all: 0
+            clip_corner: true
+            on_press:
+              - lambda: "id(hmp_wallpaper) = 3;"
+              - script.execute: hmp_apply_wallpaper
+              - script.execute: hmp_settings_refresh
+            widgets:
+              - image:
+                  src: bg_ocean
+                  x: 0
+                  y: 0
+                  clickable: false
+              - label:
+                  text: "深海"
+                  align: BOTTOM_MID
+                  y: -4
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+        - button:
+            id: wp_btn_4
+            x: 170
+            y: 210
+            width: 140
+            height: 76
+            bg_color: 0x142A48
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 6
+            pad_all: 0
+            clip_corner: true
+            on_press:
+              - lambda: "id(hmp_wallpaper) = 4;"
+              - script.execute: hmp_apply_wallpaper
+              - script.execute: hmp_settings_refresh
+            widgets:
+              - image:
+                  src: bg_night
+                  x: 0
+                  y: 0
+                  clickable: false
+              - label:
+                  text: "夜幕"
+                  align: BOTTOM_MID
+                  y: -4
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+        - button:
+            id: wp_btn_5
+            x: 320
+            y: 210
+            width: 140
+            height: 76
+            bg_color: 0x142A48
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 6
+            pad_all: 0
+            clip_corner: true
+            on_press:
+              - lambda: "id(hmp_wallpaper) = 5;"
+              - script.execute: hmp_apply_wallpaper
+              - script.execute: hmp_settings_refresh
+            widgets:
+              - image:
+                  src: bg_dawn
+                  x: 0
+                  y: 0
+                  clickable: false
+              - label:
+                  text: "黎明"
+                  align: BOTTOM_MID
+                  y: -4
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+        - label:
+            text: "Designed & Developed by Lambilly from Fujian Putian @ 2026"
+            align: TOP_MID
+            y: 296
+            text_font: ui_font_small
+            text_color: 0x93A9C4
+    # ==================== 声音 ====================
+    - id: settings_sound
+      bg_color: 0x0A0F18
+      bg_opa: 0%
+      scrollable: false
+      scrollbar_mode: "OFF"
+      on_load:
+        - lambda: "id(hmp_current_page) = 64;"
+        - script.execute: hmp_apply_cards
+        - script.execute: hmp_settings_refresh
+      widgets:
+        - button:
+            x: 8
+            y: 4
+            width: 52
+            height: 36
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 8
+            pad_all: 0
+            on_press:
+              - lvgl.page.show: settings_page
+            widgets:
+              - label:
+                  align: CENTER
+                  id: hmp_back_arrow_12
+                  text: "\U000F0141"
+                  text_font: mdi_icons_36
+                  text_color: 0xFFFFFF
+        - label:
+            text: "声音"
+            align: TOP_MID
+            y: 6
+            text_font: ui_font_large
+            text_color: 0xFFFFFF
+        - label:
+            id: settings_sound_datetime
+            align: TOP_RIGHT
+            x: -12
+            y: 10
+            text: "21:00"
+            text_font: ui_font_medium
+            text_color: 0xFFFFFF
+        - label:
+            text: "音量"
+            align: TOP_LEFT
+            x: 18
+            y: 41
+            text_font: ui_font_small
+            text_color: 0x93A9C4
+        - obj:
+            x: 10
+            y: 58
+            width: 460
+            height: 70
+            bg_color: 0x142A48
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 8
+            pad_all: 0
+            scrollable: false
+            scrollbar_mode: "OFF"
+            widgets:
+              - obj:
+                  x: 10
+                  y: 13
+                  width: 30
+                  height: 30
+                  bg_color: 0x204A78
+                  border_width: 0
+                  outline_width: 0
+                  radius: 5
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "\U000F057E"
+                        text_font: mdi_icons
+                        text_color: 0xFFFFFF
+              - label:
+                  text: "系统音量"
+                  align: TOP_LEFT
+                  x: 50
+                  y: 15
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+              - obj:
+                  align: TOP_RIGHT
+                  x: -10
+                  y: 13
+                  width: 61
+                  height: 26
+                  bg_color: 0x1D4372
+                  border_width: 1
+                  border_color: 0x34557A
+                  outline_width: 0
+                  radius: 5
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        id: sound_vol_val
+                        align: CENTER
+                        text: "75%"
+                        text_font: ui_font_medium
+                        text_color: 0xFFFFFF
+              - slider:
+                  id: sound_vol_slider
+                  x: 18
+                  y: 54
+                  width: 424
+                  height: 6
+                  min_value: 0
+                  max_value: 100
+                  value: 75
+                  bg_color: 0x23384F
+                  border_width: 0
+                  outline_width: 0
+                  radius: 3
+                  indicator:
+                    bg_color: 0x4FC3F7
+                    radius: 3
+                  knob:
+                    pad_all: 4
+                    bg_color: 0xFFFFFF
+                    radius: 8
+                  on_value:
+                    - lambda: |-
+                        int v = (int) x;
+                        id(hmp_alert_vol) = v;
+                        char b[16]; snprintf(b, sizeof(b), "%d%%", v);
+                        lv_label_set_text(id(sound_vol_val), b);
+                        id(hmp_mute) = false;
+                        // R44：滑块变化即下发到本机扬声器（此前只改全局值，无实际音量效果）
+                        id(hmp_apply_alert_volume)->execute();
+        # R52：删除「反馈」分组字；三行开关 + ASR CMD 合并为一张一级卡片（h164，y140→底 304），
+        #   行内不再保留独立长条卡片，仅保留左侧图标小卡（30×30 主题色块），整体不再溢出屏幕。
+        - obj:
+            x: 10
+            y: 140
+            width: 460
+            height: 164
+            bg_color: 0x142A48
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 8
+            pad_all: 0
+            scrollable: false
+            scrollbar_mode: "OFF"
+            widgets:
+              - obj:
+                  x: 10
+                  y: 7
+                  width: 30
+                  height: 30
+                  bg_color: 0x204A78
+                  border_width: 0
+                  outline_width: 0
+                  radius: 5
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "\U000F0741"
+                        text_font: mdi_icons
+                        text_color: 0xFFFFFF
+              - label:
+                  text: "触摸反馈音"
+                  x: 50
+                  y: 10
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+              - button:
+                  id: sound_touch_btn
+                  align: TOP_RIGHT
+                  x: -10
+                  y: 9
+                  width: 46
+                  height: 26
+                  bg_color: 0x33445E
+                  border_width: 0
+                  outline_width: 0
+                  radius: 13
+                  pad_all: 0
+                  on_press:
+                    - lambda: |-
+                        id(hmp_touch_sound) = !id(hmp_touch_sound);
+                        lv_obj_set_style_bg_color(id(sound_touch_btn), lv_color_hex(id(hmp_touch_sound) ? 0x2BD98B : hmp_pal::togg(id(hmp_theme))), 0);
+                        id(hmp_apply_cards)->execute();
+                        lv_obj_set_x(id(sound_touch_knob), id(hmp_touch_sound) ? 23 : 3);
+                  widgets:
+                    - obj:
+                        id: sound_touch_knob
+                        clickable: false
+                        x: 3
+                        align: LEFT_MID
+                        width: 20
+                        height: 20
+                        bg_color: 0xFFFFFF
+                        border_width: 0
+                        outline_width: 0
+                        radius: 10
+                        pad_all: 0
+              - obj:
+                  x: 10
+                  y: 47
+                  width: 30
+                  height: 30
+                  bg_color: 0x204A78
+                  border_width: 0
+                  outline_width: 0
+                  radius: 5
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "\U000F036C"
+                        text_font: mdi_icons
+                        text_color: 0xFFFFFF
+              - label:
+                  text: "语音识别提示音"
+                  x: 50
+                  y: 50
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+              - button:
+                  id: sound_voice_btn
+                  align: TOP_RIGHT
+                  x: -10
+                  y: 49
+                  width: 46
+                  height: 26
+                  bg_color: 0x33445E
+                  border_width: 0
+                  outline_width: 0
+                  radius: 13
+                  pad_all: 0
+                  on_press:
+                    - lambda: |-
+                        id(hmp_voice_sound) = !id(hmp_voice_sound);
+                        lv_obj_set_style_bg_color(id(sound_voice_btn), lv_color_hex(id(hmp_voice_sound) ? 0x2BD98B : hmp_pal::togg(id(hmp_theme))), 0);
+                        id(hmp_apply_cards)->execute();
+                        lv_obj_set_x(id(sound_voice_knob), id(hmp_voice_sound) ? 23 : 3);
+                  widgets:
+                    - obj:
+                        id: sound_voice_knob
+                        clickable: false
+                        x: 3
+                        align: LEFT_MID
+                        width: 20
+                        height: 20
+                        bg_color: 0xFFFFFF
+                        border_width: 0
+                        outline_width: 0
+                        radius: 10
+                        pad_all: 0
+              - obj:
+                  x: 10
+                  y: 87
+                  width: 30
+                  height: 30
+                  bg_color: 0x204A78
+                  border_width: 0
+                  outline_width: 0
+                  radius: 5
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "\U000F009F"
+                        text_font: mdi_icons
+                        text_color: 0xFFFFFF
+              - label:
+                  text: "通知提示音"
+                  x: 50
+                  y: 90
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+              - button:
+                  id: sound_notify_btn
+                  align: TOP_RIGHT
+                  x: -10
+                  y: 89
+                  width: 46
+                  height: 26
+                  bg_color: 0x33445E
+                  border_width: 0
+                  outline_width: 0
+                  radius: 13
+                  pad_all: 0
+                  on_press:
+                    - lambda: |-
+                        id(hmp_notify_sound) = !id(hmp_notify_sound);
+                        lv_obj_set_style_bg_color(id(sound_notify_btn), lv_color_hex(id(hmp_notify_sound) ? 0x2BD98B : hmp_pal::togg(id(hmp_theme))), 0);
+                        id(hmp_apply_cards)->execute();
+                        lv_obj_set_x(id(sound_notify_knob), id(hmp_notify_sound) ? 23 : 3);
+                  widgets:
+                    - obj:
+                        id: sound_notify_knob
+                        clickable: false
+                        x: 3
+                        align: LEFT_MID
+                        width: 20
+                        height: 20
+                        bg_color: 0xFFFFFF
+                        border_width: 0
+                        outline_width: 0
+                        radius: 10
+                        pad_all: 0
+              - obj:
+                  x: 10
+                  y: 127
+                  width: 30
+                  height: 30
+                  bg_color: 0x204A78
+                  border_width: 0
+                  outline_width: 0
+                  radius: 5
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "\U000F05CB"
+                        text_font: mdi_icons
+                        text_color: 0xFFFFFF
+              - label:
+                  text: "ASR CMD"
+                  x: 50
+                  y: 130
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+              - label:
+                  id: sys_asr_cmd
+                  x: -12
+                  y: 135
+                  width: 220
+                  align: TOP_RIGHT
+                  text_align: RIGHT
+                  long_mode: CLIP
+                  text: "等待语音指令"
+                  text_font: ui_font_small
+                  text_color: 0x93A9C4
+    # ==================== 系统信息 ====================
+    - id: settings_system
+      bg_color: 0x0A0F18
+      bg_opa: 0%
+      scrollable: false
+      scrollbar_mode: "OFF"
+      on_load:
+        - lambda: "id(hmp_current_page) = 65;"
+        - script.execute: hmp_apply_cards
+        - script.execute: hmp_settings_refresh
+        - script.execute: hmp_sysinfo_refresh
+        - lambda: |-
+            #if LVGL_VERSION_MAJOR > 9 || (LVGL_VERSION_MAJOR == 9 && LVGL_VERSION_MINOR >= 6)
+            lv_obj_set_hidden(id(hmp_fr_mask), true);
+            #else
+            lv_obj_add_flag(id(hmp_fr_mask), LV_OBJ_FLAG_HIDDEN);
+            #endif
+      widgets:
+        - button:
+            x: 8
+            y: 4
+            width: 52
+            height: 36
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 8
+            pad_all: 0
+            on_press:
+              - lvgl.page.show: settings_page
+            widgets:
+              - label:
+                  align: CENTER
+                  id: hmp_back_arrow_13
+                  text: "\U000F0141"
+                  text_font: mdi_icons_36
+                  text_color: 0xFFFFFF
+        - label:
+            text: "系统信息"
+            align: TOP_MID
+            y: 6
+            text_font: ui_font_large
+            text_color: 0xFFFFFF
+        - label:
+            id: settings_system_datetime
+            align: TOP_RIGHT
+            x: -12
+            y: 10
+            text: "21:00"
+            text_font: ui_font_medium
+            text_color: 0xFFFFFF
+        - label:
+            text: "设备"
+            align: TOP_LEFT
+            x: 18
+            y: 41
+            text_font: ui_font_small
+            text_color: 0x93A9C4
+        - obj:
+            x: 10
+            y: 58
+            width: 460
+            height: 82
+            bg_color: 0x142A48
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 8
+            pad_all: 0
+            scrollable: false
+            scrollbar_mode: "OFF"
+            widgets:
+              - obj:
+                  x: 10
+                  y: -26
+                  align: LEFT_MID
+                  width: 22
+                  height: 22
+                  bg_color: 0x204A78
+                  border_width: 0
+                  outline_width: 0
+                  radius: 4
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "\U000F0004"
+                        text_font: mdi_icons_12
+                        text_color: 0xFFFFFF
+              - label:
+                  text: "设备名称"
+                  x: 42
+                  y: -26
+                  align: LEFT_MID
+                  text_font: ui_font_medium
+                  text_color: 0x93A9C4
+              - label:
+                  id: sys_dev_name
+                  x: -12
+                  y: -26
+                  align: RIGHT_MID
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+                  text: "HA移动面板"
+              - obj:
+                  x: 10
+                  y: 0
+                  align: LEFT_MID
+                  width: 22
+                  height: 22
+                  bg_color: 0x204A78
+                  border_width: 0
+                  outline_width: 0
+                  radius: 4
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "\U000F02FD"
+                        text_font: mdi_icons_12
+                        text_color: 0xFFFFFF
+              - label:
+                  text: "设备 ID"
+                  x: 42
+                  y: 0
+                  align: LEFT_MID
+                  text_font: ui_font_medium
+                  text_color: 0x93A9C4
+              - label:
+                  id: sys_dev_id
+                  x: -12
+                  y: 0
+                  align: RIGHT_MID
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+                  text: "--"
+              - obj:
+                  x: 10
+                  y: 26
+                  align: LEFT_MID
+                  width: 22
+                  height: 22
+                  bg_color: 0x204A78
+                  border_width: 0
+                  outline_width: 0
+                  radius: 4
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "\U000F061A"
+                        text_font: mdi_icons_12
+                        text_color: 0xFFFFFF
+              - label:
+                  text: "固件版本"
+                  x: 42
+                  y: 26
+                  align: LEFT_MID
+                  text_font: ui_font_medium
+                  text_color: 0x93A9C4
+              - label:
+                  id: sys_fw_ver
+                  x: -12
+                  y: 26
+                  align: RIGHT_MID
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+                  text: "v2.0.0 \xC2\xB7 20261230-R97"
+        - label:
+            text: "网络"
+            align: TOP_LEFT
+            x: 18
+            y: 143
+            text_font: ui_font_small
+            text_color: 0x93A9C4
+        - obj:
+            x: 10
+            y: 160
+            width: 460
+            height: 116
+            bg_color: 0x142A48
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 8
+            pad_all: 0
+            scrollable: false
+            scrollbar_mode: "OFF"
+            widgets:
+              - obj:
+                  x: 12
+                  y: -44
+                  align: LEFT_MID
+                  width: 18
+                  height: 18
+                  bg_color: 0x204A78
+                  border_width: 0
+                  outline_width: 0
+                  radius: 4
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "\U000F0469"
+                        text_font: mdi_icons_12
+                        text_color: 0xFFFFFF
+              - label:
+                  text: "WiFi 名称"
+                  x: 40
+                  y: -44
+                  align: LEFT_MID
+                  text_font: ui_font_medium
+                  text_color: 0x93A9C4
+              - label:
+                  id: sys_ssid
+                  x: -10
+                  y: -44
+                  width: 280
+                  align: RIGHT_MID
+                  text_align: RIGHT
+                  long_mode: CLIP
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+                  text: "--"
+              - obj:
+                  x: 12
+                  y: -22
+                  align: LEFT_MID
+                  width: 18
+                  height: 18
+                  bg_color: 0x204A78
+                  border_width: 0
+                  outline_width: 0
+                  radius: 4
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "\U000F0A5F"
+                        text_font: mdi_icons_12
+                        text_color: 0xFFFFFF
+              - label:
+                  text: "IP 地址"
+                  x: 40
+                  y: -22
+                  align: LEFT_MID
+                  text_font: ui_font_medium
+                  text_color: 0x93A9C4
+              - label:
+                  id: sys_ip
+                  x: -10
+                  y: -22
+                  width: 280
+                  align: RIGHT_MID
+                  text_align: RIGHT
+                  long_mode: CLIP
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+                  text: "--"
+              - obj:
+                  x: 12
+                  y: 0
+                  align: LEFT_MID
+                  width: 18
+                  height: 18
+                  bg_color: 0x204A78
+                  border_width: 0
+                  outline_width: 0
+                  radius: 4
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "\U000F0EFE"
+                        text_font: mdi_icons_12
+                        text_color: 0xFFFFFF
+              - label:
+                  text: "MAC 地址"
+                  x: 40
+                  y: 0
+                  align: LEFT_MID
+                  text_font: ui_font_medium
+                  text_color: 0x93A9C4
+              - label:
+                  id: sys_mac
+                  x: -10
+                  y: 0
+                  width: 280
+                  align: RIGHT_MID
+                  text_align: RIGHT
+                  long_mode: CLIP
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+                  text: "--"
+              - obj:
+                  x: 12
+                  y: 22
+                  align: LEFT_MID
+                  width: 18
+                  height: 18
+                  bg_color: 0x204A78
+                  border_width: 0
+                  outline_width: 0
+                  radius: 4
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "\U000F05A9"
+                        text_font: mdi_icons_12
+                        text_color: 0xFFFFFF
+              - label:
+                  text: "WiFi 信号"
+                  x: 40
+                  y: 22
+                  align: LEFT_MID
+                  text_font: ui_font_medium
+                  text_color: 0x93A9C4
+              - label:
+                  id: sys_wifi
+                  x: -10
+                  y: 22
+                  width: 280
+                  align: RIGHT_MID
+                  text_align: RIGHT
+                  long_mode: CLIP
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+                  text: "--"
+              - obj:
+                  x: 12
+                  y: 44
+                  align: LEFT_MID
+                  width: 18
+                  height: 18
+                  bg_color: 0x204A78
+                  border_width: 0
+                  outline_width: 0
+                  radius: 4
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "\U000F06B0"
+                        text_font: mdi_icons_12
+                        text_color: 0xFFFFFF
+              - label:
+                  text: "运行时长"
+                  x: 40
+                  y: 44
+                  align: LEFT_MID
+                  text_font: ui_font_medium
+                  text_color: 0x93A9C4
+              - label:
+                  id: sys_uptime
+                  x: -10
+                  y: 44
+                  width: 280
+                  align: RIGHT_MID
+                  text_align: RIGHT
+                  long_mode: CLIP
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+                  text: "--"
+        - button:
+            x: 10
+            y: 286
+            width: 144
+            height: 28
+            bg_color: 0x1B3A5E
+            border_width: 0
+            outline_width: 0
+            radius: 6
+            pad_all: 0
+            on_press:
+              - lvgl.page.show: settings_hardware
+            widgets:
+              - label:
+                  align: CENTER
+                  y: -2
+                  text: "硬件信息"
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+        - button:
+            x: 164
+            y: 286
+            width: 144
+            height: 28
+            bg_color: 0x1B3A5E
+            border_width: 0
+            outline_width: 0
+            radius: 6
+            pad_all: 0
+            on_press:
+              - script.execute: hmp_reboot_device
+            widgets:
+              - label:
+                  align: CENTER
+                  y: -2
+                  text: "重启设备"
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+        - button:
+            x: 318
+            y: 286
+            width: 144
+            height: 28
+            bg_color: 0x7A2C38
+            border_width: 0
+            outline_width: 0
+            radius: 6
+            pad_all: 0
+            on_press:
+              # R57：打开弹层前先按当前主题刷一次色，确保任何路径下弹层都跟随主题
+              - script.execute: hmp_settings_refresh
+              - lambda: |-
+                  #if LVGL_VERSION_MAJOR > 9 || (LVGL_VERSION_MAJOR == 9 && LVGL_VERSION_MINOR >= 6)
+                  lv_obj_set_hidden(id(hmp_fr_mask), false);
+                  #else
+                  lv_obj_remove_flag(id(hmp_fr_mask), LV_OBJ_FLAG_HIDDEN);
+                  #endif
+            widgets:
+              - label:
+                  align: CENTER
+                  y: -2
+                  text: "恢复出厂设置"
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+        # R45：恢复出厂二次确认弹层（默认隐藏；确认才执行，取消/重进页面收起）
+        - obj:
+            id: hmp_fr_mask
+            x: 0
+            y: 0
+            width: 480
+            height: 320
+            bg_color: 0x000000
+            bg_opa: 65%
+            border_width: 0
+            outline_width: 0
+            radius: 0
+            pad_all: 0
+            clickable: true
+            hidden: true
+            widgets:
+              - obj:
+                  id: hmp_fr_card
+                  align: CENTER
+                  width: 340
+                  height: 156
+                  bg_color: 0x142A48
+                  bg_opa: 100%
+                  border_width: 1
+                  border_color: 0x2E6B4A
+                  radius: 12
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        align: TOP_MID
+                        y: 14
+                        text: "恢复出厂设置？"
+                        text_font: ui_font_large
+                        text_color: 0xFFFFFF
+                    # R66：说明按语义分两行，行宽收窄到 230，避免单行过宽或拆词
+                    - label:
+                        align: TOP_MID
+                        y: 48
+                        width: 230
+                        text: "将清空 WiFi 配网及全部界面设置"
+                        text_font: ui_font_notify
+                        text_color: 0x93A9C4
+                        text_align: CENTER
+                    - label:
+                        align: TOP_MID
+                        y: 68
+                        width: 230
+                        text: "并重启，重启后进入首次接入引导页。"
+                        text_font: ui_font_notify
+                        text_color: 0x93A9C4
+                        text_align: CENTER
+                    - button:
+                        id: hmp_fr_cancel
+                        x: 28
+                        y: 108
+                        width: 136
+                        height: 32
+                        bg_color: 0x244A73
+                        border_width: 1
+                        border_color: 0x4B7FB8
+                        outline_width: 0
+                        radius: 6
+                        pad_all: 0
+                        on_press:
+                          - lambda: |-
+                              #if LVGL_VERSION_MAJOR > 9 || (LVGL_VERSION_MAJOR == 9 && LVGL_VERSION_MINOR >= 6)
+                              lv_obj_set_hidden(id(hmp_fr_mask), true);
+                              #else
+                              lv_obj_add_flag(id(hmp_fr_mask), LV_OBJ_FLAG_HIDDEN);
+                              #endif
+                        widgets:
+                          - label:
+                              align: CENTER
+                              y: -2
+                              text: "取消"
+                              text_font: ui_font_medium
+                              text_color: 0xFFFFFF
+                    - button:
+                        x: 176
+                        y: 108
+                        width: 136
+                        height: 32
+                        bg_color: 0x7A2C38
+                        border_width: 0
+                        outline_width: 0
+                        radius: 6
+                        pad_all: 0
+                        on_press:
+                          - lambda: |-
+                              #if LVGL_VERSION_MAJOR > 9 || (LVGL_VERSION_MAJOR == 9 && LVGL_VERSION_MINOR >= 6)
+                              lv_obj_set_hidden(id(hmp_fr_mask), true);
+                              #else
+                              lv_obj_add_flag(id(hmp_fr_mask), LV_OBJ_FLAG_HIDDEN);
+                              #endif
+                          - script.execute: hmp_factory_reset
+                        widgets:
+                          - label:
+                              align: CENTER
+                              y: -2
+                              text: "重置"
+                              text_font: ui_font_medium
+                              text_color: 0xFFFFFF
+    # ==================== 硬件信息 ====================
+    - id: settings_hardware
+      bg_color: 0x0A0F18
+      bg_opa: 0%
+      scrollable: false
+      scrollbar_mode: "OFF"
+      on_load:
+        - lambda: "id(hmp_current_page) = 66;"
+        - script.execute: hmp_apply_cards
+        - script.execute: hmp_settings_refresh
+      widgets:
+        - button:
+            x: 8
+            y: 4
+            width: 52
+            height: 36
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 8
+            pad_all: 0
+            on_press:
+              - lvgl.page.show: settings_system
+            widgets:
+              - label:
+                  align: CENTER
+                  id: hmp_back_arrow_14
+                  text: "\U000F0141"
+                  text_font: mdi_icons_36
+                  text_color: 0xFFFFFF
+        - label:
+            text: "硬件信息"
+            align: TOP_MID
+            y: 6
+            text_font: ui_font_large
+            text_color: 0xFFFFFF
+        - label:
+            id: settings_hardware_datetime
+            align: TOP_RIGHT
+            x: -12
+            y: 10
+            text: "21:00"
+            text_font: ui_font_medium
+            text_color: 0xFFFFFF
+        - label:
+            text: "本机硬件"
+            align: TOP_LEFT
+            x: 18
+            y: 41
+            text_font: ui_font_small
+            text_color: 0x93A9C4
+        - obj:
+            x: 10
+            y: 58
+            width: 460
+            height: 250
+            bg_color: 0x142A48
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 8
+            pad_all: 0
+            scrollable: false
+            scrollbar_mode: "OFF"
+            widgets:
+              - obj:
+                  x: 10
+                  y: -109
+                  align: LEFT_MID
+                  width: 24
+                  height: 24
+                  bg_color: 0x204A78
+                  border_width: 0
+                  outline_width: 0
+                  radius: 4
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "\U000F0EE0"
+                        text_font: mdi_icons
+                        text_color: 0xFFFFFF
+              - label:
+                  text: "主控"
+                  x: 44
+                  y: -109
+                  align: LEFT_MID
+                  text_font: ui_font_medium
+                  text_color: 0x93A9C4
+              - label:
+                  text: "ESP32-S3 N16R8"
+                  x: -12
+                  y: -109
+                  width: 300
+                  align: RIGHT_MID
+                  text_align: RIGHT
+                  long_mode: CLIP
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+              - obj:
+                  x: 10
+                  y: -79
+                  align: LEFT_MID
+                  width: 24
+                  height: 24
+                  bg_color: 0x204A78
+                  border_width: 0
+                  outline_width: 0
+                  radius: 4
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "\U000F035B"
+                        text_font: mdi_icons
+                        text_color: 0xFFFFFF
+              - label:
+                  text: "存储"
+                  x: 44
+                  y: -79
+                  align: LEFT_MID
+                  text_font: ui_font_medium
+                  text_color: 0x93A9C4
+              - label:
+                  text: "16MB Flash · 8MB PSRAM"
+                  x: -12
+                  y: -79
+                  width: 300
+                  align: RIGHT_MID
+                  text_align: RIGHT
+                  long_mode: CLIP
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+              - obj:
+                  x: 10
+                  y: -49
+                  align: LEFT_MID
+                  width: 24
+                  height: 24
+                  bg_color: 0x204A78
+                  border_width: 0
+                  outline_width: 0
+                  radius: 4
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "\U000F0379"
+                        text_font: mdi_icons
+                        text_color: 0xFFFFFF
+              - label:
+                  text: "屏幕"
+                  x: 44
+                  y: -49
+                  align: LEFT_MID
+                  text_font: ui_font_medium
+                  text_color: 0x93A9C4
+              - label:
+                  text: '3.5" 480×320 · ST7796S'
+                  x: -12
+                  y: -49
+                  width: 300
+                  align: RIGHT_MID
+                  text_align: RIGHT
+                  long_mode: CLIP
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+              - obj:
+                  x: 10
+                  y: -19
+                  align: LEFT_MID
+                  width: 24
+                  height: 24
+                  bg_color: 0x204A78
+                  border_width: 0
+                  outline_width: 0
+                  radius: 4
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "\U000F0741"
+                        text_font: mdi_icons
+                        text_color: 0xFFFFFF
+              - label:
+                  text: "触摸"
+                  x: 44
+                  y: -19
+                  align: LEFT_MID
+                  text_font: ui_font_medium
+                  text_color: 0x93A9C4
+              - label:
+                  text: "FT6336U · I2C 0x38"
+                  x: -12
+                  y: -19
+                  width: 300
+                  align: RIGHT_MID
+                  text_align: RIGHT
+                  long_mode: CLIP
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+              - obj:
+                  x: 10
+                  y: 11
+                  align: LEFT_MID
+                  width: 24
+                  height: 24
+                  bg_color: 0x204A78
+                  border_width: 0
+                  outline_width: 0
+                  radius: 4
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "\U000F05CB"
+                        text_font: mdi_icons
+                        text_color: 0xFFFFFF
+              - label:
+                  text: "语音"
+                  x: 44
+                  y: 11
+                  align: LEFT_MID
+                  text_font: ui_font_medium
+                  text_color: 0x93A9C4
+              - label:
+                  text: "ASRPRO · UART1"
+                  x: -12
+                  y: 11
+                  width: 300
+                  align: RIGHT_MID
+                  text_align: RIGHT
+                  long_mode: CLIP
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+              - obj:
+                  x: 10
+                  y: 41
+                  align: LEFT_MID
+                  width: 24
+                  height: 24
+                  bg_color: 0x204A78
+                  border_width: 0
+                  outline_width: 0
+                  radius: 4
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "\U000F057E"
+                        text_font: mdi_icons
+                        text_color: 0xFFFFFF
+              - label:
+                  text: "音频"
+                  x: 44
+                  y: 41
+                  align: LEFT_MID
+                  text_font: ui_font_medium
+                  text_color: 0x93A9C4
+              - label:
+                  text: "MAX98357A · I2S 48kHz/16bit"
+                  x: -12
+                  y: 41
+                  width: 300
+                  align: RIGHT_MID
+                  text_align: RIGHT
+                  long_mode: CLIP
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+              - obj:
+                  x: 10
+                  y: 71
+                  align: LEFT_MID
+                  width: 24
+                  height: 24
+                  bg_color: 0x204A78
+                  border_width: 0
+                  outline_width: 0
+                  radius: 4
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "\U000F00E0"
+                        text_font: mdi_icons
+                        text_color: 0xFFFFFF
+              - label:
+                  text: "背光"
+                  x: 44
+                  y: 71
+                  align: LEFT_MID
+                  text_font: ui_font_medium
+                  text_color: 0x93A9C4
+              - label:
+                  text: "GPIO15 PWM · LEDC"
+                  x: -12
+                  y: 71
+                  width: 300
+                  align: RIGHT_MID
+                  text_align: RIGHT
+                  long_mode: CLIP
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+              - obj:
+                  x: 10
+                  y: 101
+                  align: LEFT_MID
+                  width: 24
+                  height: 24
+                  bg_color: 0x204A78
+                  border_width: 0
+                  outline_width: 0
+                  radius: 4
+                  pad_all: 0
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text: "\U000F0241"
+                        text_font: mdi_icons
+                        text_color: 0xFFFFFF
+              - label:
+                  text: "供电"
+                  x: 44
+                  y: 101
+                  align: LEFT_MID
+                  text_font: ui_font_medium
+                  text_color: 0x93A9C4
+              - label:
+                  text: "5V · 3.3V"
+                  x: -12
+                  y: 101
+                  width: 300
+                  align: RIGHT_MID
+                  text_align: RIGHT
+                  long_mode: CLIP
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF

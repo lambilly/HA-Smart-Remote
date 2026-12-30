@@ -1,0 +1,45 @@
+# ==========================================================
+# hmp (HA Mobile Panel) — 「最新通知」模板触发器传感器
+#   来源：HA 事件总线 call_service → 过滤 domain=persistent_notification / service=create
+#   作用：把每一次 persistent_notification.create（Node-RED 系统通知节点、自动化、
+#         界面手动创建）变成一次实体状态变化，供 Node-RED 的 events:state 节点监听
+#   用法：可选；若 HA 已装 HMP 的通知模板传感器 sensor.zui_xin_tong_zhi 可直接复用，无需重复安装。
+#         单独部署时把下面这段贴进 template.yaml 的 `template:` 列表下（或放进 packages 的 template: 包）
+#   实体：sensor.zui_xin_tong_zhi（中文名「最新通知」由 HA 自动转拼音生成 entity_id）
+#   详细链路见 docs/notification-pipeline.md
+# ==========================================================
+- trigger:
+    - trigger: event
+      event_type: call_service
+      event_data:
+        domain: persistent_notification
+        service: create
+  sensor:
+    - name: "最新通知"
+      unique_id: hmp_lb01_notice_latest
+      icon: mdi:bell-badge-outline
+      # state 用时间戳：保证每次创建通知 state 都变，events:state 必定触发
+      state: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+      attributes:
+        title: "{{ (trigger.event.data.service_data | default({})).title | default('通知') }}"
+        # 正文：<br> → 换行、去 HTML 标签、压空行；
+        # 首行若是「【🕗时间】…」则剥掉（时间串另放 notice_time），正文从第二行起
+        message: >-
+          {%- set m = (trigger.event.data.service_data | default({})).message | default('') -%}
+          {%- set c = m | regex_replace('<br\s*/?>', '\n', ignorecase=True)
+               | replace('&nbsp;', ' ') | regex_replace('<[^>]*>', '')
+               | regex_replace('\n{2,}', '\n') | trim -%}
+          {%- set lines = c.split('\n') -%}
+          {%- set mt = (lines[0] if lines else '') | regex_findall('【🕗时间】\s*((?:[0-9]{4}-[0-9]{2}-[0-9]{2}\s+)?[0-9]{2}:[0-9]{2}:[0-9]{2})') -%}
+          {{ (lines[1:] | join('\n') | trim) if mt else c }}
+        notify_id: "{{ (trigger.event.data.service_data | default({})).notification_id | default('') }}"
+        time: "{{ now().strftime('%H:%M') }}"
+        notice_time: >-
+          {%- set m = (trigger.event.data.service_data | default({})).message | default('') -%}
+          {%- set c = m | regex_replace('<br\s*/?>', '\n', ignorecase=True)
+               | replace('&nbsp;', ' ') | regex_replace('<[^>]*>', '')
+               | regex_replace('\n{2,}', '\n') | trim -%}
+          {%- set lines = c.split('\n') -%}
+          {%- set mt = (lines[0] if lines else '') | regex_findall('【🕗时间】\s*((?:[0-9]{4}-[0-9]{2}-[0-9]{2}\s+)?[0-9]{2}:[0-9]{2}:[0-9]{2})') -%}
+          {{ mt[0] if mt else '' }}
+        updated_at: "{{ now().isoformat() }}"

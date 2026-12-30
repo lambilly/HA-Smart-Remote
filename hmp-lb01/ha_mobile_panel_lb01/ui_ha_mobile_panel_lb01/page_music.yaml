@@ -1,0 +1,739 @@
+script:
+  # 沉浸式音乐播放页全控件刷新（颜色逻辑参照 HCP media_detail_refresh）
+  #   客厅绿 0x59D98B / 书房粉 0xFF7EB3；胶囊激活只变图标/文字，循环/顺序/电源/音量图标同用当前 Zone 主题色
+  - id: hmp_media_detail_refresh
+    then:
+      - lambda: |-
+          if (!id(lvgl_ready)) return;
+          int z = id(hmp_media_zone);
+          if (z < 0 || z > 1) { z = 0; id(hmp_media_zone) = 0; }
+          const uint32_t HI[2] = {0x59D98B, 0xFF7EB3};
+          const uint32_t LO = 0x93A9C4, GREY = 0x93A9C4, LIGHT = 0xFFFFFF, OPT_OFF = 0x93A9C4;
+          const uint32_t ZC[2][3] = {{0x2C6B48, 0x3F9263, 0x59D98B}, {0x8E3B63, 0xC25A8C, 0xFF7EB3}};
+          const uint32_t UNSEL[6] = {0x0F2038, 0x1B2026, 0x142B21, 0x211632, 0x241809, 0x251017};
+          const uint32_t EDGE[6]  = {0x25476F, 0x363D48, 0x2C5040, 0x4E3868, 0x6B4E22, 0x6E3348};
+          int th = id(hmp_theme); if (th < 0 || th > 5) th = 0;
+          // 1) 顶部 Zone 胶囊：底随主题 unsel，框线主题 edge；激活图标/文字=当前 Zone 主题色
+          lv_obj_set_style_bg_color(id(v2mp_zone1), lv_color_hex(UNSEL[th]), 0);
+          lv_obj_set_style_bg_color(id(v2mp_zone2), lv_color_hex(UNSEL[th]), 0);
+          lv_obj_set_style_border_color(id(v2mp_zone1), lv_color_hex(EDGE[th]), 0);
+          lv_obj_set_style_border_color(id(v2mp_zone2), lv_color_hex(EDGE[th]), 0);
+          lv_obj_set_style_text_color(id(v2mp_zone1_icon), lv_color_hex(z == 0 ? HI[0] : OPT_OFF), 0);
+          lv_obj_set_style_text_color(id(v2mp_zone1_lbl), lv_color_hex(z == 0 ? HI[0] : OPT_OFF), 0);
+          lv_obj_set_style_text_color(id(v2mp_zone2_icon), lv_color_hex(z == 1 ? HI[1] : OPT_OFF), 0);
+          lv_obj_set_style_text_color(id(v2mp_zone2_lbl), lv_color_hex(z == 1 ? HI[1] : OPT_OFF), 0);
+          lv_obj_set_style_text_color(id(v2mp_src_icon), lv_color_hex(HI[z]), 0);
+          // 2) 左右竖音量条（轨道 y120..220 共 100px；激活填充=主题色，喇叭静音红）
+          int vols[2] = {id(hmp_media_volume), id(hmp_media2_volume)};
+          bool mutes[2] = {id(hmp_media_mute_l), id(hmp_media_mute_r)};
+          lv_obj_t* vf[2] = {id(v2mp_vl_fill), id(v2mp_vr_fill)};
+          lv_obj_t* vk[2] = {id(v2mp_vl_kn), id(v2mp_vr_kn)};
+          lv_obj_t* vv[2] = {id(v2mp_vl_val), id(v2mp_vr_val)};
+          lv_obj_t* vi[2] = {id(v2mp_vl_icon), id(v2mp_vr_icon)};
+          for (int i = 0; i < 2; i++) {
+            int v = vols[i]; if (v < 0) v = 0; if (v > 100) v = 100;
+            int h = v; if (h < 1) h = 1;
+            int top = 220 - h;
+            bool on = (i == z);
+            lv_obj_set_y(vf[i], top); lv_obj_set_height(vf[i], h);
+            lv_obj_set_style_bg_color(vf[i], lv_color_hex(on ? HI[i] : LO), 0);
+            lv_obj_set_y(vk[i], top - 11);
+            char b[8]; snprintf(b, sizeof(b), "%d", v);
+            lv_label_set_text(vv[i], b);
+            lv_obj_set_style_text_color(vv[i], lv_color_hex(on ? LIGHT : GREY), 0);
+            lv_label_set_text(vi[i], mutes[i] ? "\U000F075F" : "\U000F057E");
+            lv_obj_set_style_text_color(vi[i], lv_color_hex(mutes[i] ? 0xFF5252 : 0xFFFFFF), 0);
+          }
+          // 3) 当前 Zone 封面 / 曲名 / 播控 / 循环 / 随机 / 电源 / 进度
+          const std::string &st = (z == 0) ? id(media_state) : id(media2_state);
+          const std::string &ti = (z == 0) ? id(media_title) : id(media2_title);
+          bool playing = (st == "playing" || st == "播放中");
+          lv_obj_t* cv[3] = {id(v2mp_cover), id(v2mp_cover2), id(v2mp_cover3)};
+          for (int j = 0; j < 3; j++) {
+            uint32_t c = ZC[z][j];
+            if (!playing) {
+              uint32_t r = ((c >> 16) & 255) * 62 / 100;
+              uint32_t g = ((c >> 8) & 255) * 62 / 100;
+              uint32_t b = (c & 255) * 62 / 100;
+              c = (r << 16) | (g << 8) | b;
+            }
+            lv_obj_set_style_bg_color(cv[j], lv_color_hex(c), 0);
+          }
+          lv_label_set_text(id(v2mp_cover_icon), z == 0 ? "\U000F075A" : "\U000F04C3");
+          lv_label_set_text(id(v2mp_play_icon), playing ? "\U000F03E4" : "\U000F040A");
+          lv_label_set_text(id(v2mp_song), ti.empty() ? "未在播放" : ti.c_str());
+          bool ron = (id(hmp_media_repeat) != "off" && !id(hmp_media_repeat).empty());
+          bool rone = (id(hmp_media_repeat) == "one");
+          lv_label_set_text(id(v2mp_repeat_icon), rone ? "\U000F0458" : "\U000F0456");
+          lv_obj_set_style_text_color(id(v2mp_repeat_icon), lv_color_hex(ron ? HI[z] : GREY), 0);
+          lv_label_set_text(id(v2mp_shuffle_icon), id(hmp_media_shuffle) ? "\U000F049D" : "\U000F049E");
+          lv_obj_set_style_text_color(id(v2mp_shuffle_icon), lv_color_hex(id(hmp_media_shuffle) ? HI[z] : GREY), 0);
+          lv_obj_set_style_text_color(id(v2mp_power_icon), lv_color_hex(id(hmp_media_pwr_state) ? HI[z] : GREY), 0);
+          lv_obj_set_style_bg_color(id(v2mp_prog_fg), lv_color_hex(HI[z]), 0);
+          int pw = (int) (299 * id(hmp_media_pos) / 100.0f);
+          if (pw < 0) pw = 0; if (pw > 299) pw = 299;
+          lv_obj_set_width(id(v2mp_prog_fg), pw);
+
+  # 当前 Zone 实体与服务
+  - id: hmp_media_cur_entity
+    then:
+      - lambda: 'id(hmp_target_entity) = (id(hmp_media_zone) == 0) ? "media_player.esplayer_main" : "media_player.hifi_usb_audio";'
+
+  # 切换 Zone（客厅 / 书房）
+  - id: hmp_media_zone_set
+    parameters:
+      zone: int
+    then:
+      - lambda: 'id(hmp_media_zone) = (zone == 1) ? 1 : 0;'
+      - script.execute: hmp_media_detail_refresh
+
+  # 静音开关（左=客厅 0 / 右=书房 1）
+  - id: hmp_media_mute_toggle
+    parameters:
+      side: int
+    then:
+      - lambda: |-
+          if (side == 0) id(hmp_media_mute_l) = !id(hmp_media_mute_l);
+          else id(hmp_media_mute_r) = !id(hmp_media_mute_r);
+          id(hmp_media_detail_refresh)->execute();
+      - mqtt.publish:
+          topic: esphome/ha-mobile-panel-lb01/state/set
+          qos: 1
+          payload: !lambda |-
+            char b[256];
+            bool m = (side == 0) ? id(hmp_media_mute_l) : id(hmp_media_mute_r);
+            snprintf(b, sizeof(b),
+              "{\"entity\":\"%s\",\"service\":\"media_player/volume_mute\",\"data\":{\"is_volume_muted\":%s}}",
+              side == 0 ? "media_player.esplayer_main" : "media_player.hifi_usb_audio",
+              m ? "true" : "false");
+            return std::string(b);
+
+  # 循环模式 off -> all -> one
+  - id: hmp_media_repeat_toggle
+    then:
+      - lambda: |-
+          std::string &r = id(hmp_media_repeat);
+          if (r == "off") r = "all";
+          else if (r == "all") r = "one";
+          else r = "off";
+          id(hmp_media_detail_refresh)->execute();
+      - script.execute: hmp_media_cur_entity
+      - mqtt.publish:
+          topic: esphome/ha-mobile-panel-lb01/state/set
+          qos: 1
+          payload: !lambda |-
+            char b[256];
+            snprintf(b, sizeof(b),
+              "{\"entity\":\"%s\",\"service\":\"media_player/repeat_set\",\"data\":{\"repeat\":\"%s\"}}",
+              id(hmp_target_entity).c_str(), id(hmp_media_repeat).c_str());
+            return std::string(b);
+
+  # 顺序 / 随机播放
+  - id: hmp_media_shuffle_toggle
+    then:
+      - lambda: |-
+          id(hmp_media_shuffle) = !id(hmp_media_shuffle);
+          id(hmp_media_detail_refresh)->execute();
+      - script.execute: hmp_media_cur_entity
+      - mqtt.publish:
+          topic: esphome/ha-mobile-panel-lb01/state/set
+          qos: 1
+          payload: !lambda |-
+            char b[256];
+            snprintf(b, sizeof(b),
+              "{\"entity\":\"%s\",\"service\":\"media_player/shuffle_set\",\"data\":{\"shuffle\":%s}}",
+              id(hmp_target_entity).c_str(), id(hmp_media_shuffle) ? "true" : "false");
+            return std::string(b);
+
+  # 客厅音乐电源：切电视/播放器排插，颜色由 hmp_media_detail_refresh 按当前 Zone 主题色联动
+  - id: hmp_media_power
+    then:
+      - lambda: 'id(hmp_media_pwr_state) = !id(hmp_media_pwr_state);'
+      - script.execute: hmp_media_detail_refresh
+      - mqtt.publish:
+          topic: esphome/ha-mobile-panel-lb01/state/set
+          qos: 1
+          payload: '{"entity":"switch.cmpower_w1_slave_switch","service":"switch/toggle","data":{}}'
+
+  # 竖音量热区拖动：按 side(0=客厅/1=书房) 乐观更新对应播放器音量并下发
+  - id: hmp_media_vol_set
+    parameters:
+      side: int
+      vol: int
+      publish: bool
+    then:
+      - lambda: |-
+          int v = vol; if (v < 0) v = 0; if (v > 100) v = 100;
+          if (side == 0) id(hmp_media_volume) = v;
+          else id(hmp_media2_volume) = v;
+          id(hmp_media_zone) = (side == 1) ? 1 : 0;
+          id(hmp_media_detail_refresh)->execute();
+      - if:
+          condition:
+            lambda: 'return publish;'
+          then:
+            - mqtt.publish:
+                topic: esphome/ha-mobile-panel-lb01/state/set
+                qos: 1
+                payload: !lambda |-
+                  char b[256];
+                  int v = vol; if (v < 0) v = 0; if (v > 100) v = 100;
+                  snprintf(b, sizeof(b),
+                    "{\"entity\":\"%s\",\"service\":\"media_player/volume_set\","
+                    "\"data\":{\"volume_level\":%.2f}}",
+                    side == 0 ? "media_player.esplayer_main" : "media_player.hifi_usb_audio",
+                    (float) v / 100.0f);
+                  return std::string(b);
+
+  # 当前 Zone 播控（播放/暂停/上一首/下一首）：动态取当前 Zone 实体
+  - id: hmp_media_control
+    parameters:
+      action: std::string
+    then:
+      - script.execute: hmp_media_cur_entity
+      - mqtt.publish:
+          topic: esphome/ha-mobile-panel-lb01/state/set
+          qos: 1
+          payload: !lambda |-
+            char b[256];
+            snprintf(b, sizeof(b),
+              "{\"entity\":\"%s\",\"service\":\"media_player/%s\",\"data\":{}}",
+              id(hmp_target_entity).c_str(), action.c_str());
+            return std::string(b);
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: 'if (id(lvgl_ready) && id(music_page)->is_showing()) id(hmp_media_detail_refresh)->execute();'
+
+lvgl:
+  pages:
+    - id: music_page
+      width: 480
+      height: 320
+      bg_color: 0x0A0F18
+      bg_opa: 0%
+      scrollable: false
+      scrollbar_mode: "OFF"
+      on_load:
+        - lambda: 'id(hmp_current_page) = 255;'
+        - script.execute: hmp_apply_cards
+      widgets:
+        - button:
+            id: v2mp_swipe_bg
+            x: 0
+            y: 0
+            width: 480
+            height: 320
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 0
+            pad_all: 0
+            clickable: false
+        - button:
+            id: v2mp_zone1
+            x: 158
+            y: 15
+            width: 76
+            height: 28
+            bg_color: 0x0F2038
+            bg_opa: 100%
+            border_color: 0x34557A
+            border_width: 1
+            outline_width: 0
+            radius: 14
+            pad_all: 0
+            clickable: true
+            on_press:
+              - script.execute:
+                  id: hmp_media_zone_set
+                  zone: 0
+            widgets:
+              - label:
+                  id: v2mp_zone1_icon
+                  align: left_mid
+                  x: 8
+                  y: 0
+                  text: "\U000F0387"
+                  text_font: mdi_icons
+                  text_color: 0x93A9C4
+              - label:
+                  id: v2mp_zone1_lbl
+                  align: left_mid
+                  x: 32
+                  y: 0
+                  text: "客厅"
+                  text_font: ui_font_small
+                  text_color: 0x93A9C4
+        - button:
+            id: v2mp_zone2
+            x: 246
+            y: 15
+            width: 76
+            height: 28
+            bg_color: 0x0F2038
+            bg_opa: 100%
+            border_color: 0x34557A
+            border_width: 1
+            outline_width: 0
+            radius: 14
+            pad_all: 0
+            clickable: true
+            on_press:
+              - script.execute:
+                  id: hmp_media_zone_set
+                  zone: 1
+            widgets:
+              - label:
+                  id: v2mp_zone2_icon
+                  align: left_mid
+                  x: 8
+                  y: 0
+                  text: "\U000F04C3"
+                  text_font: mdi_icons
+                  text_color: 0x93A9C4
+              - label:
+                  id: v2mp_zone2_lbl
+                  align: left_mid
+                  x: 32
+                  y: 0
+                  text: "书房"
+                  text_font: ui_font_small
+                  text_color: 0x93A9C4
+        - button:
+            id: v2mp_src_btn
+            x: 352
+            y: 13
+            width: 32
+            height: 32
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 0
+            pad_all: 0
+            clickable: true
+            on_press:
+              - lambda: 'id(hmp_media_zone) = (id(hmp_media_zone) == 0) ? 1 : 0;'
+              - script.execute: hmp_media_detail_refresh
+            widgets:
+              - label:
+                  id: v2mp_src_icon
+                  align: center
+                  text: "\U000F0CB8"
+                  text_font: mdi_icons_28
+                  text_color: 0xC6E85A
+        - label:
+            id: v2mp_vl_icon
+            x: 82
+            y: 64
+            text: "\U000F057E"
+            text_font: mdi_icons_28
+            text_color: 0xFFFFFF
+        - label:
+            id: v2mp_vl_val
+            x: 83
+            y: 89
+            text: "80"
+            text_font: ui_font_large
+            text_color: 0xFFFFFF
+        - obj:
+            id: v2mp_vl_trk
+            x: 90
+            y: 120
+            width: 10
+            height: 100
+            bg_color: 0x2A303C
+            bg_opa: 100%
+            border_width: 0
+            outline_width: 0
+            radius: 5
+            pad_all: 0
+        - obj:
+            id: v2mp_vl_fill
+            x: 90
+            y: 140
+            width: 10
+            height: 80
+            bg_color: 0x59D98B
+            bg_opa: 100%
+            border_width: 0
+            outline_width: 0
+            radius: 5
+            pad_all: 0
+        - obj:
+            id: v2mp_vl_kn
+            x: 84
+            y: 129
+            width: 21
+            height: 21
+            bg_color: 0xFFFFFF
+            bg_opa: 100%
+            border_width: 0
+            outline_width: 0
+            radius: 11
+            pad_all: 0
+        - button:
+            id: v2mp_vl_hot
+            x: 76
+            y: 113
+            width: 37
+            height: 113
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 0
+            pad_all: 0
+            clickable: true
+            on_press:
+              - lambda: 'id(hmp_media_vol_set)->execute(0, (int) lroundf(107.0f - point.y), false);'
+            on_pressing:
+              - lambda: 'id(hmp_media_vol_set)->execute(0, (int) lroundf(107.0f - point.y), false);'
+            on_release:
+              - lambda: 'id(hmp_media_vol_set)->execute(0, id(hmp_media_volume), true);'
+        - label:
+            id: v2mp_vr_icon
+            align: top_right
+            x: -82
+            y: 64
+            text: "\U000F057E"
+            text_font: mdi_icons_28
+            text_color: 0x93A9C4
+        - label:
+            id: v2mp_vr_val
+            align: top_right
+            x: -83
+            y: 89
+            text: "50"
+            text_font: ui_font_large
+            text_color: 0x93A9C4
+        - obj:
+            id: v2mp_vr_trk
+            x: 380
+            y: 120
+            width: 10
+            height: 100
+            bg_color: 0x2A303C
+            bg_opa: 100%
+            border_width: 0
+            outline_width: 0
+            radius: 5
+            pad_all: 0
+        - obj:
+            id: v2mp_vr_fill
+            x: 380
+            y: 170
+            width: 10
+            height: 50
+            bg_color: 0x93A9C4
+            bg_opa: 100%
+            border_width: 0
+            outline_width: 0
+            radius: 5
+            pad_all: 0
+        - obj:
+            id: v2mp_vr_kn
+            x: 375
+            y: 159
+            width: 21
+            height: 21
+            bg_color: 0xFFFFFF
+            bg_opa: 100%
+            border_width: 0
+            outline_width: 0
+            radius: 11
+            pad_all: 0
+        - button:
+            id: v2mp_vr_hot
+            x: 367
+            y: 113
+            width: 37
+            height: 113
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 0
+            pad_all: 0
+            clickable: true
+            on_press:
+              - lambda: 'id(hmp_media_vol_set)->execute(1, (int) lroundf(107.0f - point.y), false);'
+            on_pressing:
+              - lambda: 'id(hmp_media_vol_set)->execute(1, (int) lroundf(107.0f - point.y), false);'
+            on_release:
+              - lambda: 'id(hmp_media_vol_set)->execute(1, id(hmp_media2_volume), true);'
+        - button:
+            id: v2mp_vl_mute_hot
+            x: 76
+            y: 57
+            width: 34
+            height: 36
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 0
+            pad_all: 0
+            clickable: true
+            on_press:
+              - script.execute:
+                  id: hmp_media_mute_toggle
+                  side: 0
+        - button:
+            id: v2mp_vr_mute_hot
+            align: top_right
+            x: -78
+            y: 57
+            width: 34
+            height: 36
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 0
+            pad_all: 0
+            clickable: true
+            on_press:
+              - script.execute:
+                  id: hmp_media_mute_toggle
+                  side: 1
+        - button:
+            id: v2mp_cover
+            x: 173
+            y: 75
+            width: 133
+            height: 133
+            bg_color: 0x2C6B48
+            bg_opa: 100%
+            border_width: 0
+            outline_width: 0
+            radius: 67
+            pad_all: 0
+            clickable: true
+            on_press:
+              - script.execute:
+                  id: hmp_media_control
+                  action: "media_play_pause"
+            widgets:
+              - obj:
+                  id: v2mp_cover2
+                  x: 9
+                  y: 9
+                  width: 115
+                  height: 115
+                  bg_color: 0x3F9263
+                  bg_opa: 100%
+                  border_width: 0
+                  outline_width: 0
+                  radius: 57
+                  pad_all: 0
+                  widgets:
+                    - obj:
+                        id: v2mp_cover3
+                        x: 9
+                        y: 9
+                        width: 96
+                        height: 96
+                        bg_color: 0x59D98B
+                        bg_opa: 100%
+                        border_width: 0
+                        outline_width: 0
+                        radius: 48
+                        pad_all: 0
+                        widgets:
+                          - label:
+                              id: v2mp_cover_icon
+                              align: center
+                              text: "\U000F075A"
+                              text_font: mdi_icons_72
+                              text_color: 0xFFFFFF
+        - button:
+            id: v2mp_repeat_btn
+            x: 113
+            y: 235
+            width: 29
+            height: 29
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 0
+            pad_all: 0
+            clickable: true
+            on_press:
+              - script.execute: hmp_media_repeat_toggle
+            widgets:
+              - label:
+                  id: v2mp_repeat_icon
+                  align: center
+                  text: "\U000F0456"
+                  text_font: mdi_icons_28
+                  text_color: 0xFFFFFF
+        - button:
+            id: v2mp_shuffle_btn
+            x: 143
+            y: 235
+            width: 29
+            height: 29
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 0
+            pad_all: 0
+            clickable: true
+            on_press:
+              - script.execute: hmp_media_shuffle_toggle
+            widgets:
+              - label:
+                  id: v2mp_shuffle_icon
+                  align: center
+                  text: "\U000F049E"
+                  text_font: mdi_icons_28
+                  text_color: 0x93A9C4
+        - label:
+            id: v2mp_song
+            align: top_mid
+            x: 0
+            y: 238
+            width: 133
+            text: "Without You"
+            text_font: ui_font_song_sm
+            text_color: 0xFFFFFF
+            text_align: center
+            long_mode: SCROLL_CIRCULAR
+        - button:
+            id: v2mp_power_btn
+            x: 337
+            y: 235
+            width: 29
+            height: 29
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 0
+            pad_all: 0
+            clickable: true
+            on_press:
+              - script.execute: hmp_media_power
+            widgets:
+              - label:
+                  id: v2mp_power_icon
+                  align: center
+                  text: "\U000F0425"
+                  text_font: mdi_icons_28
+                  text_color: 0x93A9C4
+        - obj:
+            id: v2mp_prog_bg
+            x: 91
+            y: 268
+            width: 299
+            height: 4
+            bg_color: 0x3A404C
+            bg_opa: 100%
+            border_width: 0
+            outline_width: 0
+            radius: 2
+            pad_all: 0
+        - obj:
+            id: v2mp_prog_fg
+            x: 91
+            y: 268
+            width: 149
+            height: 4
+            bg_color: 0x59D98B
+            bg_opa: 100%
+            border_width: 0
+            outline_width: 0
+            radius: 2
+            pad_all: 0
+        - button:
+            id: v2mp_prog_hot
+            x: 91
+            y: 264
+            width: 299
+            height: 13
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 0
+            pad_all: 0
+            clickable: true
+        - button:
+            id: v2mp_prev_btn
+            x: 123
+            y: 276
+            width: 64
+            height: 39
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 0
+            pad_all: 0
+            clickable: true
+            on_press:
+              - script.execute:
+                  id: hmp_media_control
+                  action: "media_previous_track"
+            widgets:
+              - label:
+                  align: center
+                  text: "\U000F04AE"
+                  text_font: mdi_icons_44
+                  text_color: 0xFFFFFF
+        - button:
+            id: v2mp_play_btn
+            x: 208
+            y: 276
+            width: 64
+            height: 39
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 0
+            pad_all: 0
+            clickable: true
+            on_press:
+              - script.execute:
+                  id: hmp_media_control
+                  action: "media_play_pause"
+            widgets:
+              - label:
+                  id: v2mp_play_icon
+                  align: center
+                  text: "\U000F040A"
+                  text_font: mdi_icons_44
+                  text_color: 0xFFFFFF
+        - button:
+            id: v2mp_next_btn
+            x: 293
+            y: 276
+            width: 64
+            height: 39
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 0
+            pad_all: 0
+            clickable: true
+            on_press:
+              - script.execute:
+                  id: hmp_media_control
+                  action: "media_next_track"
+            widgets:
+              - label:
+                  align: center
+                  text: "\U000F04AD"
+                  text_font: mdi_icons_44
+                  text_color: 0xFFFFFF
+        # 音乐二级返回区：与空调二级一致，34×34 透明触摸区，隐藏返回箭头、无卡片无外框
+        - button:
+            id: v2mp_back_hot
+            align: top_left
+            x: 6
+            y: 6
+            width: 34
+            height: 34
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 0
+            pad_all: 0
+            clickable: true
+            on_press:
+              - lvgl.page.show: home_page

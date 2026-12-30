@@ -1,0 +1,81 @@
+# ==========================================================
+# HMP 2.0 启动页（参照 HCP boot_page，480×320 适配）
+#   开机首屏，WiFi 图标实时反映连接状态；6s 兜底或点击任意处进首页
+# ==========================================================
+
+globals:
+  - id: hmp_boot_loading
+    type: bool
+    initial_value: 'false'
+
+lvgl:
+  pages:
+    - id: boot_page
+      width: 480
+      height: 320
+      bg_color: 0x0B1724
+      bg_opa: 0%
+      scrollable: false
+      scrollbar_mode: "OFF"
+      on_load:
+        - lambda: |-
+            id(hmp_current_page) = 255;
+            id(hmp_boot_loading) = true;
+            bool ok = wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected();
+            lv_label_set_text(id(boot_wifi_icon), ok ? "\U000F05A9" : "\U000F05AA");
+            lv_obj_set_style_text_color(id(boot_wifi_icon), lv_color_hex(ok ? 0xFFFFFF : 0xFF8A8A), 0);
+        - delay: 6s
+        - if:
+            condition:
+              lambda: 'return id(hmp_boot_loading) && id(hmp_adopted);'
+            then:
+              - lambda: 'id(hmp_boot_loading) = false;'
+              - lvgl.page.show: home_page
+      widgets:
+        - label:
+            id: boot_wifi_icon
+            align: top_right
+            x: -18
+            y: 14
+            text: "\U000F05A9"
+            text_font: mdi_icons
+            text_color: 0xFFFFFF
+        - image:
+            x: 92
+            y: 84
+            width: 44
+            height: 44
+            src: icon_ha
+            clickable: false
+        - label:
+            align: top_left
+            x: 146
+            y: 80
+            text: "Home Assistant"
+            text_font: ui_font_xlarge
+            text_color: 0xFFFFFF
+        - label:
+            id: boot_conn_label
+            align: top_mid
+            x: 0
+            y: 162
+            text: "Connecting to Home Assistant..."
+            text_font: ui_font_medium
+            text_color: 0x41BDF5
+        - obj:
+            x: 130
+            y: 250
+            width: 220
+            height: 48
+            bg_opa: 0%
+            border_color: 0xFFA726
+            border_width: 1
+            outline_width: 0
+            radius: 6
+            pad_all: 0
+            widgets:
+            - label:
+                align: center
+                text: "HA Mobile Panel"
+                text_font: ui_font_large
+                text_color: 0xFFFFFF

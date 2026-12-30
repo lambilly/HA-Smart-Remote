@@ -1,0 +1,154 @@
+# ==========================================================
+# HMP 2.0 首次接入引导页（参照 HCP page_provision.yaml，480×320 适配）
+#   R68：步骤1 连配网热点 HMP-LB01 Hotspot <MAC后6位> / hmp12345；步骤2 浏览器访问 192.168.4.1（无账号密码）
+#   R70/R71：开机自动把本机硬件 MAC 后 6 位写入 NVS（hmp_dev_mac6），无需手动输入；
+#     末行同时展示完整 MAC、设备编号与 HMP-LB01 MQTT 设备名，两台设备天然独立
+# ==========================================================
+
+lvgl:
+  pages:
+    - id: provision_page
+      width: 480
+      height: 320
+      bg_color: 0x0A0F18
+      bg_opa: 0%
+      scrollable: false
+      scrollbar_mode: "OFF"
+      on_load:
+        - lambda: |-
+            id(hmp_current_page) = 255;
+            hmp::apply_hotspot_ssid();
+            lv_label_set_text(id(prov_ssid), ("热点名称：" + hmp::hotspot_ssid() + "   密码：hmp12345").c_str());
+            char mbuf[160];
+            snprintf(mbuf, sizeof(mbuf), "MAC：%s · 设备编号：%s · HMP-LB01 MQTT %s",
+                     hmp::mac_full().c_str(), hmp::mac6().c_str(), hmp::mac6().c_str());
+            lv_label_set_text(id(prov_mac6), mbuf);
+        - lvgl.label.update:
+            id: prov_ip
+            text: !lambda |-
+              char buf[network::IP_ADDRESS_BUFFER_SIZE];
+              auto ips = (wifi::global_wifi_component != nullptr) ? wifi::global_wifi_component->get_ip_addresses() : network::IPAddresses{};
+              if (!ips[0].is_set())
+                return std::string("192.168.4.1");
+              ips[0].str_to(buf);
+              return std::string(buf);
+      widgets:
+        - image:
+            x: 94
+            y: 6
+            width: 44
+            height: 44
+            src: icon_ha
+            clickable: false
+        - label:
+            x: 146
+            y: 10
+            text: "Home Assistant"
+            text_font: ui_font_xlarge
+            text_color: 0xFFFFFF
+        - label:
+            align: top_right
+            x: -16
+            y: 12
+            text: "\U000F08BB"
+            text_font: mdi_icons
+            text_color: 0x93A9C4
+        - label:
+            x: 16
+            y: 54
+            text: "首次使用 · 快速接入"
+            text_font: ui_font_large
+            text_color: 0xFFFFFF
+        - obj:
+            x: 16
+            y: 84
+            width: 448
+            height: 88
+            bg_color: 0x16345C
+            border_color: 0x34557A
+            border_width: 1
+            outline_width: 0
+            radius: 6
+            pad_all: 0
+            widgets:
+            - label:
+                x: 14
+                y: 7
+                text: "\U000F05A9"
+                text_font: mdi_icons
+                text_color: 0x59D98B
+            - label:
+                x: 44
+                y: 7
+                text: "步骤 1 · 连接配网热点"
+                text_font: ui_font_song_sm
+                text_color: 0x59D98B
+            - label:
+                id: prov_ssid
+                x: 44
+                y: 34
+                text: "热点名称：HMP-LB01 Hotspot <mac6>   密码：hmp12345"
+                text_font: ui_font_small
+                text_color: 0xFFFFFF
+            - label:
+                x: 44
+                y: 58
+                text: "手机连上后自动弹出配网页，填入家里 WiFi 密码"
+                text_font: ui_font_small
+                text_color: 0x93A9C4
+        - obj:
+            x: 16
+            y: 178
+            width: 448
+            height: 114
+            bg_color: 0x16345C
+            border_color: 0x34557A
+            border_width: 1
+            outline_width: 0
+            radius: 6
+            pad_all: 0
+            widgets:
+            - label:
+                x: 14
+                y: 7
+                text: "\U000F0003"
+                text_font: mdi_icons
+                text_color: 0x4FC3F7
+            - label:
+                x: 44
+                y: 7
+                text: "步骤 2 · 打开设备配置页"
+                text_font: ui_font_song_sm
+                text_color: 0x4FC3F7
+            - label:
+                x: 44
+                y: 30
+                text: "在手机或电脑浏览器访问设备 IP："
+                text_font: ui_font_small
+                text_color: 0xFFFFFF
+            - label:
+                id: prov_ip
+                x: 44
+                y: 48
+                text: "192.168.4.1"
+                text_font: ui_font_large
+                text_color: 0x59D98B
+            - label:
+                x: 44
+                y: 74
+                text: "无需账号密码，浏览器直接打开"
+                text_font: ui_font_small
+                text_color: 0xFFFFFF
+            - label:
+                x: 44
+                y: 92
+                text: "HA → 设置 → 应用 → ESPHome 采用设备"
+                text_font: ui_font_small
+                text_color: 0x93A9C4
+        - label:
+            id: prov_mac6
+            x: 16
+            y: 300
+            text: "MAC：xx:xx:xx:xx:xx:xx · 设备编号：<mac6> · HMP-LB01 MQTT <mac6>"
+            text_font: ui_font_small
+            text_color: 0x93A9C4

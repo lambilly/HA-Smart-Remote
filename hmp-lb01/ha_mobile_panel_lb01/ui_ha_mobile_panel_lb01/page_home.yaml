@@ -1,0 +1,621 @@
+# ==========================================================
+# HMP 2.0 首页（R2）：顶栏 → 大时钟+农历 → 天气卡 → 语音条+通知小卡 → 2×3 六宫格
+#   第一行：场景 / 灯光 / 窗帘；第二行：空调 / 音乐 / 设置
+#   bg_opa: 0% 透出 bottom_layer 全局壁纸（主题重着色由 hmp_apply_theme 控制）
+#   动态状态由 home_status_refresh.yaml 每秒巡检（签名缓存，无变化 0 次 LVGL 写）
+# ==========================================================
+
+script:
+  # 首页灯光格：短按进灯光页（on_press 即启动）；长按关全屋灯
+  - id: hmp_home_tap
+    mode: restart
+    then:
+      - delay: 250ms
+      - lvgl.page.show: light_page
+
+  # 首页音乐格左侧图标：点击切换 播放/暂停（R30）
+  #   目标选择：客厅在播 → 切客厅；客厅未播且书房在播 → 切书房；都不在播 → 切当前选中的 Zone（默认客厅）
+  #   做本地乐观回显（标签/颜色/hmp_media_playing 即时更新），下一帧 5s 推送自动校正
+  - id: hmp_home_music_toggle
+    then:
+      - lambda: |-
+          auto isp = [](const std::string &st) { return st == "playing" || st == "播放中"; };
+          bool p1 = isp(id(media_state));
+          bool p2 = isp(id(media2_state));
+          int z = (p2 && !p1) ? 1 : (p1 ? 0 : (id(hmp_media_zone) == 1 ? 1 : 0));
+          bool now_playing = (z == 0) ? p1 : p2;
+          id(hmp_media_zone) = z;
+          if (z == 0) id(media_state) = now_playing ? "paused" : "playing";
+          else id(media2_state) = now_playing ? "paused" : "playing";
+          // R81：状态文字/配色参照 HCP —— 播放中=橙 0xFFA726 / 已暂停=黄 0xFFD54F / 待机=蓝灰 0x8AA6C8
+          auto isq = [](const std::string &st) { return st == "paused" || st.find("已暂停") != std::string::npos; };
+          bool on = isp(id(media_state)) || isp(id(media2_state));
+          bool pa = isq(id(media_state)) || isq(id(media2_state));
+          id(hmp_media_playing) = on;
+          lv_label_set_text(id(home_st_music), on ? "播放中" : (pa ? "已暂停" : "待机"));
+          lv_obj_set_style_text_color(id(home_st_music), lv_color_hex(on ? 0xFFA726 : (pa ? 0xFFD54F : 0x8AA6C8)), 0);
+      - script.execute:
+          id: hmp_media_control
+          action: "media_play_pause"
+
+lvgl:
+  pages:
+    - id: home_page
+      width: 480
+      height: 320
+      bg_color: 0x0A0F18
+      bg_opa: 0%
+      scrollable: false
+      scrollbar_mode: "OFF"
+      on_load:
+        - lambda: 'id(hmp_current_page) = 255;'   # 离开重刷新页：置哨兵停后台 interval
+        - script.execute: hmp_apply_cards
+
+      widgets:
+        # ---------------- 顶栏：左日期 / 右 WiFi + 电量 ----------------
+        - label:
+            id: home_date_label
+            align: TOP_LEFT
+            x: 18
+            y: 4
+            text: "12月27日 周日"
+            text_font: ui_font_medium
+            text_color: 0xFFFFFF
+        - label:
+            id: home_offline_icon
+            align: TOP_RIGHT
+            x: -92
+            y: 4
+            text: "\U000F1BF6"
+            text_font: mdi_icons
+            text_color: 0xFF5252
+            hidden: true
+        # R86：铃铛去掉数字角标，仅用颜色区分有无通知（有=黄 0xFFD54F / 无=灰 0x93A9C4）；x=234 与「空闲」的「空」字同列。
+        # R92：手机（F011C）与车位（F03E3）从铃铛下方竖排改为横排到顶栏语音状态右侧；
+        # R93：按最宽三字状态「执行中/聆听中」预留间距——三字时文字右边界 276，手机 x=282、车位 x=310；
+        # R94：手机右移，与车位图标间距缩小 40%（28 → 17）：手机 x=293（与三字文字右界 276 留 17），车位 x=310；
+        # R97：手机 y 5→6，与车位图标改为垂直中线对齐（不再底对齐）；
+        #      铃铛保持 x=234 原位下移，与「时间+农历」组合垂直居中（初值 y78，home_status_refresh 首轮按实测组合盒中心校正）。
+        #      顶栏图标视觉同大：手机用 mdi_icons_19（R96 放大，墨迹高18、底边与车位齐平）、车位用 mdi_icons_21（墨迹高≈16）、麦克风 mdi_icons 20（墨迹高16）
+        # R98：车位图标右移 310→321，手机(293)与车位间距 28px，与右侧 WIFI(432-pw)/电池(460-pw) 间距一致（与 HMP 同步）
+        - label:
+            id: home_notify_icon
+            align: TOP_LEFT
+            x: 234
+            y: 78
+            text: "\U000F009F"
+            text_font: mdi_icons
+            text_color: 0x93A9C4
+            # R81：label 自带 on_press 实机点按不触发，改由页面末尾透明按钮热区 home_notify_hot 接管跳转
+        - label:
+            id: home_phone_icon
+            align: TOP_LEFT
+            x: 293
+            y: 6   # R97：改垂直居中对齐——手机墨迹行 7..24（中心 15.5）、车位 7..23（中心 15），中心差 0.5px 舍入极限
+            text: "\U000F011C"
+            text_font: mdi_icons_19
+            text_color: 0x93A9C4
+        - label:
+            id: home_parking_icon
+            align: TOP_LEFT
+            x: 321   # R98：手机 293 → 车位 321 间距 28px，与 WIFI/电池间距一致
+            y: 4
+            text: "\U000F03E3"
+            text_font: mdi_icons_21
+            text_color: 0x93A9C4
+        - label:
+            id: home_wifi_icon
+            align: TOP_RIGHT
+            x: -76
+            y: 4
+            text: "\U000F05A9"
+            text_font: mdi_icons
+            text_color: 0xFFFFFF
+        - label:
+            id: home_battery_icon
+            align: TOP_RIGHT
+            x: -48
+            y: 4
+            text: "\U000F12A3"
+            text_font: mdi_icons
+            text_color: 0xFFFFFF
+        - label:
+            id: home_battery_pct
+            align: TOP_RIGHT
+            x: -4
+            y: 2
+            text: "90%"
+            text_font: ui_font_medium
+            text_color: 0xFFFFFF
+        # 第一行中间：语音助手图标 + 状态（空闲 / 聆听中 / 执行中，裸 label 无外卡片）
+        - label:
+            id: home_voice_icon
+            align: TOP_LEFT
+            x: 212
+            y: 4
+            text: "\U000F036C"
+            text_font: mdi_icons
+            text_color: 0x5FE3A1
+        - label:
+            id: home_voice_state
+            align: TOP_LEFT
+            x: 236
+            y: 4
+            text: "空闲"
+            text_font: ui_font_medium
+            text_color: 0x93A9C4
+
+        # ---------------- 大时钟（64px）+ 农历：组合整体垂直居中于顶栏与宫格之间 ----------------
+        # R24：农历从天气组移回时钟正下方，左对齐时钟文本框（同 x=44，R25 随整体左移 20px）；
+        #      group y=30 / 农历 y=76 使「时钟墨迹 + 间距 ≈7 + 农历」整块中心落在 y≈91（顶栏 27 → 宫格 155 中点）
+        - obj:
+            id: home_time_group
+            align: TOP_LEFT
+            x: 0
+            y: 30
+            width: 480
+            height: 110
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 0
+            pad_all: 0
+            scrollable: false
+            scrollbar_mode: "OFF"
+            clickable: false
+            widgets:
+              - label:
+                  id: home_datetime
+                  align: TOP_MID
+                  x: -117
+                  y: 0
+                  text: "10:49"
+                  text_font: ui_font_home_time
+                  text_color: 0xFFFFFF
+              - label:
+                  id: home_lunar_label
+                  align: TOP_LEFT
+                  x: 44
+                  y: 76
+                  text: "农历冬月十九"
+                  text_font: ui_font_medium
+                  text_color: 0x93A9C4
+
+        # ---------------- 天气组合：无外围容器，整体垂直居中（y=48：右侧文字列墨迹 60.5..121.4，中心≈91） ----------------
+        # R25：天气图标与右侧文字列垂直居中对齐——72px MDI 墨迹在 72 框内 5.9..66.1（中心 36），
+        #      图标 y=-18 时墨迹中心 91.0，与文字列中心 91.0 重合
+        - obj:
+            id: home_weather_group
+            align: TOP_LEFT
+            x: 286
+            y: 48
+            width: 188
+            height: 122
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 0
+            pad_all: 0
+            scrollable: false
+            scrollbar_mode: "OFF"
+            clickable: false
+            widgets:
+              - label:
+                  id: home_weather_icon
+                  align: LEFT_MID
+                  x: 6
+                  y: -18
+                  text: "\U000F0599"
+                  text_font: mdi_icons_72
+                  text_color: 0xFFD54F
+              - label:
+                  id: home_weather_temp
+                  align: TOP_LEFT
+                  x: 82
+                  y: 5
+                  width: 90
+                  long_mode: CLIP
+                  text: "18℃"
+                  text_font: ui_font_large
+                  text_color: 0xFFFFFF
+              - label:
+                  id: home_weather_top
+                  align: TOP_LEFT
+                  x: 82
+                  y: 31
+                  width: 90
+                  long_mode: CLIP
+                  text: "晴"
+                  text_font: ui_font_medium
+                  text_color: 0xFFFFFF
+              - label:
+                  id: home_hum_icon
+                  align: TOP_LEFT
+                  x: 82
+                  y: 55
+                  text: "\U000F1A80"
+                  text_font: mdi_icons
+                  text_color: 0x4FC3F7
+              - label:
+                  id: home_humidity_label
+                  align: TOP_LEFT
+                  x: 102
+                  y: 56
+                  width: 70
+                  long_mode: CLIP
+                  text: "湿度 58%"
+                  text_font: ui_font_small
+                  text_color: 0x93A9C4
+
+        # ---------------- 第一行：场景 / 灯光 / 窗帘 ----------------
+        - button:
+            x: 10
+            y: 155
+            width: 146
+            height: 72
+            bg_color: 0x12253F
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 14
+            pad_all: 0
+            on_press:
+              - lvgl.page.show: scene_page
+            widgets:
+              # R81：图标色块与图标随居家模式联动（在家橙 F0826 / 离家红 F0A48 / 影音青 F0502 / 休息紫 F0594）
+              - obj:
+                  id: home_scene_icon_box
+                  align: LEFT_MID
+                  x: 10
+                  y: 0
+                  width: 44
+                  height: 44
+                  bg_color: 0xFFA726
+                  bg_opa: 16%
+                  border_width: 0
+                  outline_width: 0
+                  radius: 12
+                  pad_all: 0
+                  clickable: false
+                  widgets:
+                    - label:
+                        id: home_scene_icon
+                        align: CENTER
+                        y: 0
+                        text: "\U000F0826"
+                        text_font: mdi_icons_36
+                        text_color: 0xFFA726
+              - label:
+                  align: TOP_LEFT
+                  x: 68
+                  y: 9
+                  width: 72
+                  long_mode: CLIP  # R55：大文字上移 4px，墨迹顶部与左侧图标色块顶边齐平
+                  text: "场景"
+                  text_font: ui_font_large
+                  text_color: 0xFFFFFF
+              - label:
+                  id: home_st_scene
+                  align: TOP_LEFT
+                  x: 68
+                  y: 42
+                  width: 72
+                  long_mode: CLIP
+                  text: "在家模式"
+                  text_font: ui_font_small
+                  text_color: 0xFFA726
+
+        - button:
+            x: 167
+            y: 155
+            width: 146
+            height: 72
+            bg_color: 0x12253F
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 14
+            pad_all: 0
+            on_press:
+              - script.execute: hmp_home_tap
+            on_long_press:
+              - script.stop: hmp_home_tap
+              - script.execute:
+                  id: hmp_set
+                  entity: "light.quan_wu_deng_guang"
+                  service: "light/turn_off"
+                  data: "{}"
+            widgets:
+              - obj:
+                  align: LEFT_MID
+                  x: 10
+                  y: 0
+                  width: 44
+                  height: 44
+                  bg_color: 0xFFA726
+                  bg_opa: 16%
+                  border_width: 0
+                  outline_width: 0
+                  radius: 12
+                  pad_all: 0
+                  clickable: false
+                  widgets:
+                    - label:
+                        align: CENTER
+                        y: 0
+                        text: "\U000F18DD"
+                        text_font: mdi_icons_36
+                        text_color: 0xFFA726
+              - label:
+                  align: TOP_LEFT
+                  x: 68
+                  y: 9
+                  width: 72
+                  long_mode: CLIP  # R55：大文字上移 4px，墨迹顶部与左侧图标色块顶边齐平
+                  text: "灯光"
+                  text_font: ui_font_large
+                  text_color: 0xFFFFFF
+              - label:
+                  id: home_st_light
+                  align: TOP_LEFT
+                  x: 68
+                  y: 42
+                  width: 72
+                  long_mode: CLIP
+                  text: "全部关闭"
+                  text_font: ui_font_small
+                  text_color: 0x93A9C4
+
+        - button:
+            x: 324
+            y: 155
+            width: 146
+            height: 72
+            bg_color: 0x12253F
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 14
+            pad_all: 0
+            on_press:
+              - lvgl.page.show: curtain_page
+            widgets:
+              - obj:
+                  align: LEFT_MID
+                  x: 10
+                  y: 0
+                  width: 44
+                  height: 44
+                  bg_color: 0xB39DFF
+                  bg_opa: 16%
+                  border_width: 0
+                  outline_width: 0
+                  radius: 12
+                  pad_all: 0
+                  clickable: false
+                  widgets:
+                    - label:
+                        align: CENTER
+                        y: 0
+                        text: "\U000F1846"
+                        text_font: mdi_icons_36
+                        text_color: 0xB39DFF
+              - label:
+                  align: TOP_LEFT
+                  x: 68
+                  y: 9
+                  width: 72
+                  long_mode: CLIP  # R55：大文字上移 4px，墨迹顶部与左侧图标色块顶边齐平
+                  text: "窗帘"
+                  text_font: ui_font_large
+                  text_color: 0xFFFFFF
+              - label:
+                  id: home_st_curtain
+                  align: TOP_LEFT
+                  x: 68
+                  y: 42
+                  width: 72
+                  long_mode: CLIP
+                  text: "3 幅关闭"
+                  text_font: ui_font_small
+                  text_color: 0xB39DFF
+
+        # ---------------- 第二行：空调 / 音乐 / 设置 ----------------
+        - button:
+            x: 10
+            y: 238
+            width: 146
+            height: 72
+            bg_color: 0x12253F
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 14
+            pad_all: 0
+            on_press:
+              - lvgl.page.show: climate_detail_page
+            widgets:
+              - obj:
+                  align: LEFT_MID
+                  x: 10
+                  y: 0
+                  width: 44
+                  height: 44
+                  bg_color: 0x4FC3F7
+                  bg_opa: 16%
+                  border_width: 0
+                  outline_width: 0
+                  radius: 12
+                  pad_all: 0
+                  clickable: false
+                  widgets:
+                    - label:
+                        align: CENTER
+                        y: 0
+                        text: "\U000F001B"
+                        text_font: mdi_icons_36
+                        text_color: 0x4FC3F7
+              - label:
+                  align: TOP_LEFT
+                  x: 68
+                  y: 9
+                  width: 72
+                  long_mode: CLIP  # R55：大文字上移 4px，墨迹顶部与左侧图标色块顶边齐平
+                  text: "空调"
+                  text_font: ui_font_large
+                  text_color: 0xFFFFFF
+              - label:
+                  id: home_st_climate
+                  align: TOP_LEFT
+                  x: 68
+                  y: 42
+                  width: 72
+                  long_mode: CLIP
+                  text: "全部关闭"
+                  text_font: ui_font_small
+                  text_color: 0x93A9C4
+
+        - button:
+            x: 167
+            y: 238
+            width: 146
+            height: 72
+            bg_color: 0x12253F
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 14
+            pad_all: 0
+            on_press:
+              - lvgl.page.show: music_page
+            widgets:
+              - obj:
+                  align: LEFT_MID
+                  x: 10
+                  y: 0
+                  width: 44
+                  height: 44
+                  bg_color: 0xFF7EB3
+                  bg_opa: 16%
+                  border_width: 0
+                  outline_width: 0
+                  radius: 12
+                  pad_all: 0
+                  clickable: false
+                  widgets:
+                    - label:
+                        id: home_music_icon
+                        align: CENTER
+                        y: 0
+                        text: "\U000F075A"
+                        text_font: mdi_icons_36
+                        text_color: 0xFF7EB3
+              - label:
+                  align: TOP_LEFT
+                  x: 68
+                  y: 9
+                  width: 72
+                  long_mode: CLIP  # R55：大文字上移 4px，墨迹顶部与左侧图标色块顶边齐平
+                  text: "音乐"
+                  text_font: ui_font_large
+                  text_color: 0xFFFFFF
+              - label:
+                  id: home_st_music
+                  align: TOP_LEFT
+                  x: 68
+                  y: 42
+                  width: 72
+                  long_mode: CLIP
+                  text: "待机"
+                  text_font: ui_font_small
+                  text_color: 0x8AA6C8
+
+        - button:
+            x: 324
+            y: 238
+            width: 146
+            height: 72
+            bg_color: 0x12253F
+            border_width: 1
+            border_color: 0x25476F
+            outline_width: 0
+            radius: 14
+            pad_all: 0
+            on_press:
+              - lvgl.page.show: settings_page
+            widgets:
+              - obj:
+                  align: LEFT_MID
+                  x: 10
+                  y: 0
+                  width: 44
+                  height: 44
+                  bg_color: 0xFFD54F
+                  bg_opa: 16%
+                  border_width: 0
+                  outline_width: 0
+                  radius: 12
+                  pad_all: 0
+                  clickable: false
+                  widgets:
+                    - label:
+                        align: CENTER
+                        y: 0
+                        text: "\U000F0493"
+                        text_font: mdi_icons_36
+                        text_color: 0xFFD54F
+              - label:
+                  align: TOP_LEFT
+                  x: 68
+                  y: 9
+                  width: 72
+                  long_mode: CLIP  # R55：大文字上移 4px，墨迹顶部与左侧图标色块顶边齐平
+                  text: "设置"
+                  text_font: ui_font_large
+                  text_color: 0xFFFFFF
+              - label:
+                  id: home_st_settings
+                  align: TOP_LEFT
+                  x: 68
+                  y: 42
+                  width: 72
+                  long_mode: CLIP
+                  text: "音量75%"
+                  text_font: ui_font_small
+                  text_color: 0x93A9C4
+
+        # ---------------- 音乐格左侧图标热区：点击切 播放/暂停（R30） ----------------
+        - button:
+            id: home_music_toggle_hot
+            x: 170
+            y: 238
+            width: 58
+            height: 72
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 0
+            pad_all: 0
+            clickable: true
+            on_press:
+              - script.execute: hmp_home_music_toggle
+
+        # ---------------- 顶栏铃铛热区：点击进通知页（R81） ----------------
+        #   铃铛 label 自身 on_press 实机不触发；改为同款透明 button 热区（叠在最上层），
+        #   R86：铃铛移至顶部（x234 y54），热区同步改为 48×30 覆盖铃铛（无数字角标）
+        #   R88：三状态图标改横排（铃铛 x234 / 手机 x262 / 车位 x290，同 y54 间距 28），热区收窄为 x224 40×30 不压手机图标
+        #   R92：手机/车位移到「空闲」右侧，铃铛下移到与「时间+农历」组合垂直居中（y≈78）→ 热区同步下移 y70，40×30
+        - button:
+            id: home_notify_hot
+            x: 224
+            y: 70
+            width: 40
+            height: 30
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            radius: 0
+            pad_all: 0
+            clickable: true
+            on_press:
+              - lvgl.page.show: notify_page

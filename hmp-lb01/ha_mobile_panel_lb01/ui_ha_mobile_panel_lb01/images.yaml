@@ -1,0 +1,66 @@
+# ==========================================================
+# HMP 2.0 图片资源（主配置 packages 引入；文件路径相对 esphome 根目录）
+#   壁纸已按 480×320 等比 cover 裁切，与 2.0 模拟器显示一致
+#   窗帘大图 880×800 → resize 180×140（窗帘三级页）
+# ==========================================================
+image:
+  - platform: file
+    file: "ha_mobile_panel_lb01/assets/curtain/bg_starry.png"
+    id: bg_starry
+    type: RGB565
+    resize: 480x320
+  - platform: file
+    file: "ha_mobile_panel_lb01/assets/backgrounds/bg_mountain.png"
+    id: bg_mountain
+    type: RGB565
+    resize: 480x320
+  - platform: file
+    file: "ha_mobile_panel_lb01/assets/backgrounds/bg_aurora.png"
+    id: bg_aurora
+    type: RGB565
+    resize: 480x320
+  - platform: file
+    file: "ha_mobile_panel_lb01/assets/backgrounds/bg_ocean.png"
+    id: bg_ocean
+    type: RGB565
+    resize: 480x320
+  - platform: file
+    file: "ha_mobile_panel_lb01/assets/backgrounds/bg_night.png"
+    id: bg_night
+    type: RGB565
+    resize: 480x320
+  - platform: file
+    file: "ha_mobile_panel_lb01/assets/backgrounds/bg_dawn.png"
+    id: bg_dawn
+    type: RGB565
+    resize: 480x320
+  - platform: file
+    file: "ha_mobile_panel_lb01/assets/backgrounds/icon_ha.png"
+    id: icon_ha
+    type: RGB
+    transparency: alpha_channel
+    resize: 44x44
+  - platform: file
+    file: "ha_mobile_panel_lb01/assets/curtain/cab_cloth_open.png"
+    id: cab_cloth_open
+    type: RGB
+    transparency: alpha_channel
+    resize: 180x140
+  - platform: file
+    file: "ha_mobile_panel_lb01/assets/curtain/cab_cloth_closed.png"
+    id: cab_cloth_closed
+    type: RGB
+    transparency: alpha_channel
+    resize: 180x140
+  - platform: file
+    file: "ha_mobile_panel_lb01/assets/curtain/cab_blind_open.png"
+    id: cab_blind_open
+    type: RGB
+    transparency: alpha_channel
+    resize: 180x140
+  - platform: file
+    file: "ha_mobile_panel_lb01/assets/curtain/cab_blind_closed.png"
+    id: cab_blind_closed
+    type: RGB
+    transparency: alpha_channel
+    resize: 180x140

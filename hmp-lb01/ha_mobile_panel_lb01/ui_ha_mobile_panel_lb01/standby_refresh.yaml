@@ -1,0 +1,187 @@
+# ==========================================================
+# HMP 待机 / 屏保画面刷新脚本（hmp_standby_refresh）
+#   R42 重构：改为独立脚本（1s 巡检 / env_page.on_load / 进入待机后都会调用）。
+#   实机「几套屏保重叠」根因：原实现把「显隐三种样式组 + 蒙层 + 时钟对齐」放在
+#   hmp_standby / system_time.is_valid() 的早退之后；只要其中任一条件不满足
+#   （如开机未完成对时、hmp_standby 标志与当前显示页不同步），三种样式的控件
+#   就全部保持默认可见 → 实机同时看到环境/时钟/背景图三套画面叠在一起且时间是死的。
+#   现改为：显隐 / 蒙层 / 时钟对齐永远先执行（只判断 env_page 是否正在显示，
+#   不依赖 hmp_standby、也不依赖对时是否完成）；时间/日期/天气文字仅在对时有效时刷新。
+#   隐藏样式组用隐藏状态判重（9.6+ lv_obj_is_hidden / 9.5 lv_obj_has_flag），静止时 0 次 LVGL 写。
+#   R86：新增三状态图标行 env_status_row（通知/手机在线/车位），环境+时钟样式居中于时间正下方，背景图样式在时间右侧垂直居中。
+#   R88：背景图样式三图标一度移到卡片上方居中；R89：误改背景图；R90：样式1「时钟」→ 时间正上方居中，样式2「背景图」→ 卡片内时钟右侧、底边与时钟底对齐。
+# ==========================================================
+script:
+  - id: hmp_standby_refresh
+    mode: restart
+    then:
+      - lambda: |-
+          if (id(hmp_screen_off)) return;
+          if (lv_display_get_default() == nullptr) return;
+          if (!id(env_page)->is_showing()) return;
+
+          // 显隐写保护：已是目标状态不碰 LVGL（避免每秒失效重绘）
+          auto set_hidden = [](lv_obj_t *o, bool h) {
+            if (o == nullptr) return;
+          #if LVGL_VERSION_MAJOR > 9 || (LVGL_VERSION_MAJOR == 9 && LVGL_VERSION_MINOR >= 6)
+            // LVGL 9.6+：lv_obj_has_flag 已 deprecated，改用专属 lv_obj_is_hidden / lv_obj_set_hidden
+            if (lv_obj_is_hidden(o) == h) return;
+            lv_obj_set_hidden(o, h);
+          #else
+            if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) == h) return;
+            if (h) lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+            else lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+          #endif
+          };
+
+          int st = id(hmp_standby_style);
+          if (st < 0 || st > 2) st = 2;
+
+          // 1) 三种样式显隐组（每次调用都校验，幂等自愈；子控件随父容器一起隐藏）
+          lv_obj_t *s0[] = {id(env_s0_date), id(env_s0_lunar), id(env_s0_wxicon), id(env_s0_wxtemp),
+                            id(env_s0_wxcond), id(env_s0_card), id(env_s0_bar), id(env_s0_tip)};
+          for (auto *o : s0) set_hidden(o, st != 0);
+          lv_obj_t *s1[] = {id(env_s1_wx), id(env_s1_date), id(env_s1_lunar), id(env_s1_tip)};
+          for (auto *o : s1) set_hidden(o, st != 1);
+          lv_obj_t *s2[] = {id(env_s2_date), id(env_s2_lunar), id(env_s2_tip), id(env_s2_bar)};
+          for (auto *o : s2) set_hidden(o, st != 2);
+          set_hidden(id(env_clock_label), st == 2);
+
+          // 2) 蒙层浓度 + 大时钟对齐（样式变化才写）
+          //    蒙层：环境 40% / 时钟 50% / 背景图 12%
+          static int last_st = -1;
+          if (st != last_st) {
+            last_st = st;
+            int dim = (st == 0) ? 40 : (st == 1 ? 50 : 12);
+            lv_obj_set_style_bg_opa(id(env_dim_obj), (lv_opa_t) (dim * 255 / 100), 0);
+            // 样式 0 毛玻璃卡内视觉居中 / 样式 1 居中
+            lv_obj_align(id(env_clock_label), LV_ALIGN_CENTER, 0, (st == 0) ? -24 : -18);
+            // R86：三状态图标行位置（环境/时钟样式 → 大时钟正下方居中；背景图 → 卡片内时钟右侧）
+            // R88：背景图样式一度移到卡片正上方居中（x 居中于卡片）
+            // R89：误把「时钟壁纸」当成背景图，把背景图改成时间正上方
+            // R90：按用户澄清分开定位——
+            //      样式1「时钟」：移到时间正上方居中（量测大时钟顶边，上留 gap 8 + 行高 20）
+            //      样式2「背景图」：恢复为卡片内时钟右侧(x173)、底边与时钟文字底边齐平（量测时钟底边 - 行高 20）
+            if (st == 2) {
+              lv_obj_update_layout(id(env_page)->obj);   // R95：page 是 LvPageType*，底层 lv_obj 需取 ->obj
+              lv_area_t ca;
+              lv_obj_get_coords(id(env_s2_clock), &ca);
+              // R91：背景图样式三图标整体上移 10px（-30 = 行高20 + 上移10）
+              // R92：再下移 5px（净上移 5：-25，兜底 244）
+              int top_y = ((int) ca.y2 + 1) - 25;
+              if (top_y < 200) top_y = 244;
+              lv_obj_align(id(env_status_row), LV_ALIGN_TOP_LEFT, 173, top_y);
+            } else if (st == 1) {
+              lv_obj_update_layout(id(env_page)->obj);   // R95：page 是 LvPageType*，底层 lv_obj 需取 ->obj
+              lv_area_t ca;
+              lv_obj_get_coords(id(env_clock_label), &ca);
+              int top_y = (int) ca.y1 - 8 - 20;
+              if (top_y < 48 || top_y > 160) top_y = 84;
+              lv_obj_align(id(env_status_row), LV_ALIGN_TOP_MID, 0, top_y);
+            } else {
+              lv_obj_align(id(env_status_row), LV_ALIGN_CENTER, 0, 12);
+            }
+          }
+
+          // R86：三状态图标配色（通知有/无 · 手机在线 · 车位；同首页 hmp_lb01_status_icons.h，写保护）
+          {
+            uint32_t ncol = hmp_status::notify_color(ns_notify::unread);
+            uint32_t pcol = hmp_status::phone_color(id(ov_dev_a_online), id(ov_dev_b_online));
+            uint32_t ccol = hmp_status::parking_color(id(ov_parking));
+            static uint32_t last_n = 0xFFFFFFFF, last_p = 0xFFFFFFFF, last_c = 0xFFFFFFFF;
+            if (ncol != last_n) { last_n = ncol; lv_obj_set_style_text_color(id(env_bell_icon), lv_color_hex(ncol), 0); }
+            if (pcol != last_p) { last_p = pcol; lv_obj_set_style_text_color(id(env_phone_icon), lv_color_hex(pcol), 0); }
+            if (ccol != last_c) { last_c = ccol; lv_obj_set_style_text_color(id(env_parking_icon), lv_color_hex(ccol), 0); }
+          }
+
+          // 3) 时间相关文字：对时未完成直接返回（显隐上面已生效，不会再叠屏）
+          auto now = id(system_time).now();
+          if (!now.is_valid()) return;
+          char b[96];
+          static std::string last_sig;
+
+          // 语音状态（与首页一致，关联 hmp_asr_cmd_text）
+          const std::string &ac = id(hmp_asr_cmd_text);
+          std::string vs = "等待语音指令";
+          if (ac.find("LISTEN") != std::string::npos ||
+              ac.find("listening") != std::string::npos ||
+              ac.find("聆听") != std::string::npos) vs = "聆听中";
+          else if (!ac.empty() &&
+                   ac.find("idle") == std::string::npos &&
+                   ac.find("Idle") == std::string::npos &&
+                   ac.find("等待语音指令") == std::string::npos) vs = "执行中";
+
+          // 天气：条件中文 + 室外温度 + 湿度
+          std::string ct = id(hmp_weather_cn).empty() ? std::string("晴") : id(hmp_weather_cn);
+          const char *ico = "\U000F0595";
+          uint32_t wcol = 0x93A9C4;
+          // 图标与配色对齐 HCP standby_refresh / 首页 home_status_refresh 全条件表
+          if (ct == "晴") { ico = "\U000F0599"; wcol = 0xFFD54F; }
+          else if (ct == "多云") { ico = "\U000F0595"; wcol = 0xCFD8DC; }
+          else if (ct == "阴") { ico = "\U000F0590"; wcol = 0x93A9C4; }
+          else if (ct.find("雪") != std::string::npos) { ico = "\U000F0598"; wcol = 0xB3E5FC; }   // 雪/雨夹雪 先判雪
+          else if (ct.find("雨") != std::string::npos) { ico = "\U000F0597"; wcol = 0x4FC3F7; }
+          else if (ct == "雾") { ico = "\U000F0591"; wcol = 0xB0BEC5; }
+          else if (ct == "霾") { ico = "\U000F0592"; wcol = 0xD7A86E; }
+          else if (ct.find("风") != std::string::npos) { ico = "\U000F059D"; wcol = 0x4DD0E1; }
+          else if (ct.find("雷") != std::string::npos) { ico = "\U000F0593"; wcol = 0xB39DFF; }
+          std::string ts = std::isfinite(id(env_weather_temp)) ? (std::to_string((int) lroundf(id(env_weather_temp))) + "℃") : std::string("--℃");
+          std::string hs = std::isfinite(id(env_humidity)) ? (std::to_string((int) lroundf(id(env_humidity))) + "%") : std::string("--%");
+
+          int hr = now.hour;
+          snprintf(b, sizeof(b), "%04d%02d%02d%02d%02d|%d|%s|%s|%s|%s", now.year, now.month,
+                   now.day_of_month, hr, now.minute, st, ts.c_str(), hs.c_str(), ct.c_str(), vs.c_str());
+          std::string sig = b;
+          if (sig == last_sig) return;
+          last_sig = sig;
+
+          // 4) 日期星期 + 真实农历
+          static const char *WD[7] = {"周一", "周二", "周三", "周四", "周五", "周六", "周日"};
+          int w = now.day_of_week;  // 1=周日 .. 7=周六
+          snprintf(b, sizeof(b), "%d月%d日 %s", now.month, now.day_of_month, WD[(w + 5) % 7]);
+          lv_label_set_text(id(env_s0_date), b);
+          lv_label_set_text(id(env_s1_date), b);
+          lv_label_set_text(id(env_s2_date), b);
+          std::string ln = hmp_lunar::text(now.year, now.month, now.day_of_month);
+          if (!ln.empty()) {
+            std::string lt = "农历" + ln;
+            lv_label_set_text(id(env_s0_lunar), lt.c_str());
+            lv_label_set_text(id(env_s1_lunar), lt.c_str());
+            lv_label_set_text(id(env_s2_lunar), lt.c_str());
+          }
+
+          // 5) 大时钟
+          snprintf(b, sizeof(b), "%02d:%02d", hr, now.minute);
+          lv_label_set_text(id(env_clock_label), b);
+          lv_label_set_text(id(env_s2_clock), b);
+
+          // 6) 天气簇
+          lv_label_set_text(id(env_s0_wxicon), ico);
+          lv_label_set_text(id(env_s2_wxicon), ico);
+          lv_obj_set_style_text_color(id(env_s0_wxicon), lv_color_hex(wcol), 0);
+          lv_obj_set_style_text_color(id(env_s2_wxicon), lv_color_hex(wcol), 0);
+          lv_label_set_text(id(env_s0_wxtemp), ts.c_str());
+          lv_label_set_text(id(env_s2_wxtemp), ts.c_str());
+          std::string cond_line = ct + " · 湿度 " + hs;
+          lv_label_set_text(id(env_s0_wxcond), cond_line.c_str());
+          lv_label_set_text(id(env_s2_wxcond), cond_line.c_str());
+          std::string s1wx = ct + " " + ts + " · 湿度 " + hs;
+          lv_label_set_text(id(env_s1_wx), s1wx.c_str());
+
+          // 7) 语音状态（R36：绿色 MIC 图标固定 0x5FE3A1 + 状态文字随状态变色）
+          uint32_t vc = 0x93A9C4;
+          if (vs == "聆听中") vc = 0x4DD0E1;
+          else if (vs == "执行中") vc = 0xFFD54F;
+          lv_label_set_text(id(env_voice_label), vs.c_str());
+          lv_obj_set_style_text_color(id(env_voice_label), lv_color_hex(vc), 0);
+          lv_obj_set_style_text_color(id(env_voice_mic), lv_color_hex(0x5FE3A1), 0);
+          // MIC 图标 + 文字整组在 260px 状态条内水平居中（间距 6px，同 HCP）
+          lv_obj_update_layout(id(env_voice_label));
+          lv_obj_update_layout(id(env_voice_mic));
+          int vtw = (int) lv_obj_get_width(id(env_voice_label));
+          int viw = (int) lv_obj_get_width(id(env_voice_mic));
+          int vgap = 6;
+          int vx0 = (260 - (viw + vgap + vtw)) / 2;
+          if (vx0 < 8) vx0 = 8;
+          lv_obj_align(id(env_voice_mic), LV_ALIGN_LEFT_MID, vx0, 0);
+          lv_obj_align(id(env_voice_label), LV_ALIGN_LEFT_MID, vx0 + viw + vgap, 0);

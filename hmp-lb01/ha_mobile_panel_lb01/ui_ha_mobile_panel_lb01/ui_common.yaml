@@ -1,0 +1,573 @@
+# ==========================================================
+# hmp 公共 UI 逻辑：1s 巡检（性能优化版）
+#   时钟 / 下行数据落地 / 离线指示 / 自动熄屏
+#   ★ 关键优化：LVGL 的 lv_label_set_text / lv_obj_set_style_* 只要被调用，
+#     即使值没变也会让对象失效并触发整屏重绘。原版每秒无条件调用 60+ 次，
+#     主线程被无谓重绘占满，触摸响应明显变慢。
+#     现全部改为「值变化才刷新」：静态时每秒 0 次 LVGL 写操作。
+#   动态文本统一走 lambda 直接操作，避免在 MQTT 回调里碰 LVGL 对象。
+#   字体表由主配置 font: !include ha_mobile_panel_lb01/ui_ha_mobile_panel_lb01/fonts.yaml 引入
+# ==========================================================
+
+interval:
+  - interval: 1s
+    then:
+      - if:
+          condition:
+            lambda: 'return id(lvgl_ready);'
+          then:
+            # ---------- 天气英文→中文兜底映射（纯计算，不碰 LVGL） ----------
+            - lambda: |-
+                std::string w = id(env_weather);
+                if (w == "sunny" || w == "clear" || w == "clear-night") w = "晴";
+                else if (w == "cloudy" || w == "partlycloudy" || w == "mostlycloudy") w = "多云";
+                else if (w == "rainy" || w == "showery") w = "小雨";
+                else if (w == "snowy") w = "雪";
+                else if (w == "sleet" || w == "snowy-rainy") w = "雨夹雪";
+                else if (w == "fog") w = "雾";
+                else if (w == "haze") w = "霾";
+                else if (w == "windy" || w == "windy-variant") w = "风";
+                else if (w == "storm" || w == "lightning-rainy") w = "雷阵雨";
+                else if (w == "lightning") w = "雷雨";
+                else if (w == "pouring") w = "暴雨";
+                else if (w == "hail") w = "冰雹";
+                id(hmp_weather_cn) = w;
+
+            # ---------- 时钟：10 个页面时间，分钟变化才刷新 ----------
+            - lambda: |-
+                static std::string last_clock;
+                std::string clk = id(system_time).now().strftime("%H:%M");
+                if (clk == last_clock) return;
+                last_clock = clk;
+                const char* t = clk.c_str();
+                // 首页：左侧时间 + 中间日期两个标签；其余页面保持纯时间
+                lv_label_set_text(id(home_datetime), id(system_time).now().strftime("%H:%M").c_str());
+                // 2.0 首页顶栏日期：M月D日 周X
+                const char* wd[7] = {"周日","周一","周二","周三","周四","周五","周六"};
+                int wi = id(system_time).now().day_of_week;   // ESPHome ESPTime：1=周日 ... 7=周六
+                const char* wds = (wi >= 1 && wi <= 7) ? wd[wi % 7] : wd[0];
+                char db[32];
+                snprintf(db, sizeof(db), "%d月%d日 %s", id(system_time).now().month, id(system_time).now().day_of_month, wds);
+                lv_label_set_text(id(home_date_label), db);
+                // 首页农历：随日期变化刷新（与待机画面同源 hmp_lunar，含闰月/廿/初等）
+                static std::string last_lunar;
+                auto hnow = id(system_time).now();
+                std::string ln = hmp_lunar::text(hnow.year, hnow.month, hnow.day_of_month);
+                if (!ln.empty()) {
+                  std::string lt = "农历" + ln;
+                  if (lt != last_lunar) {
+                    last_lunar = lt;
+                    lv_label_set_text(id(home_lunar_label), lt.c_str());
+                  }
+                }
+                lv_label_set_text(id(scene_datetime), t);
+                lv_label_set_text(id(light_datetime), t);
+                lv_label_set_text(id(curtain_datetime), t);
+                lv_label_set_text(id(detail_light_datetime), t);
+                lv_label_set_text(id(settings_datetime), t);
+                lv_label_set_text(id(settings_display_datetime), t);
+                lv_label_set_text(id(settings_standby_datetime), t);
+                lv_label_set_text(id(settings_personal_datetime), t);
+                lv_label_set_text(id(settings_sound_datetime), t);
+                lv_label_set_text(id(settings_system_datetime), t);
+                lv_label_set_text(id(settings_hardware_datetime), t);
+
+            # ---------- 顶栏天气温度：10 个页面，内容变化才刷新 ----------
+            - lambda: |-
+                static std::string last_wx;
+                char b[32];
+                std::string w = id(hmp_weather_cn).empty() ? std::string("--") : id(hmp_weather_cn);
+                std::string s = w;
+                if (w != "--" && std::isfinite(id(env_weather_temp))) {
+                  snprintf(b, sizeof(b), "%s%.0f℃", w.c_str(), id(env_weather_temp));
+                  s = b;
+                }
+                if (s == last_wx) return;
+                last_wx = s;
+                const char* t = s.c_str();
+                // 2.0 首页天气卡：天气文字与温度分列显示
+                lv_label_set_text(id(home_weather_top), w.c_str());
+                char tb[16];
+                if (std::isfinite(id(env_weather_temp))) snprintf(tb, sizeof(tb), "%.0f℃", id(env_weather_temp));
+                else strcpy(tb, "--");
+                lv_label_set_text(id(home_weather_temp), tb);
+
+            # ---------- 首页 WIFI 图标：实时查询连接状态，变化才刷新 ----------
+            # 不再依赖 on_connect/on_disconnect 回调变量：fallback AP 建立或
+            # 回调时序错位时该变量会误置 true，导致断网仍显示白色实心图标。
+            # wifi::global_wifi_component->is_connected() 是现网 fan-controller
+            # 实机验证过的实时判定，直接读底层关联状态。
+            - lambda: |-
+                static int last_wifi = -1;
+                bool ok = wifi::global_wifi_component != nullptr &&
+                          wifi::global_wifi_component->is_connected();
+                id(hmp_wifi_connected) = ok;
+                if ((int) ok == last_wifi) return;
+                last_wifi = ok;
+                // 断网切换画线图标，但颜色保持白色（用户要求：未连接时也是白色）
+                lv_label_set_text(id(home_wifi_icon), ok ? "\U000F05A9" : "\U000F05AA");
+                lv_obj_set_style_text_color(id(home_wifi_icon), lv_color_hex(0xFFFFFF), 0);
+
+            # ---------- 首页电池：图标 + 线性电量百分比（3.3V=0% / 4.0V=90%，5% 取整，≥4.1V 封顶 100%） ----------
+            - lambda: |-
+                float bv = id(hmp_battery_v).state;
+                if (!std::isfinite(bv)) return;
+                // 图标三档 + 电压分色（沿用原阈值）
+                uint32_t col; const char* ico;
+                if (bv >= 4.0f)      { col = 0x59D98B; ico = "\U000F12A3"; }
+                else if (bv >= 3.5f) { col = 0xFFFFFF; ico = "\U000F12A2"; }
+                else if (bv >= 3.3f) { col = 0xFFD54F; ico = "\U000F12A1"; }
+                else                 { col = 0xFF5252; ico = "\U000F12A1"; }
+                // 线性电量：pct = (V-3.3)/0.7*90，1% 步进四舍五入；钳位 3..100（最低显示 3%，不存在 0%）
+                int pct = (int) std::lround((bv - 3.3f) * (90.0f / 0.7f));
+                if (pct < 3) pct = 3;
+                if (pct > 100) pct = 100;
+                static uint32_t last_bat_col = 0xFFFFFFFF;
+                static const char* last_bat_ico = "";
+                static int last_bat_pct = -1;
+                if (col == last_bat_col && ico == last_bat_ico && pct == last_bat_pct) return;
+                last_bat_col = col; last_bat_ico = ico; last_bat_pct = pct;
+                char pb[8];
+                snprintf(pb, sizeof(pb), "%d%%", pct);
+                lv_label_set_text(id(home_battery_icon), ico);
+                lv_label_set_text(id(home_battery_pct), pb);
+                lv_obj_set_style_text_color(id(home_battery_icon), lv_color_hex(col), 0);
+                // 百分比文字与首行日期 / WIFI 统一纯白（仅电池图标保留电压语义色）
+                lv_obj_set_style_text_color(id(home_battery_pct), lv_color_hex(0xFFFFFF), 0);
+                // 右侧从左到右：WIFI — 2px — 电池图标 — 0px — 百分比（贴右缘 12px）
+                // 百分比宽度按 16px 字体实测：1 位 25px / 2 位 34px / 3 位 43px
+                // battery-high 字形右侧自带约 5px 空白（RSB）：+6px 时墨迹相接，现改为 +4px 留 2px 缝
+                const int pw = (pct >= 100) ? 48 : ((pct >= 10) ? 38 : 28);
+                // R22：顶栏图标组统一由 hmp_home_topbar_layout 计算（随百分比位数/未读数自适应，防重叠）
+                id(hmp_bat_pw) = pw;
+                id(hmp_home_topbar_layout).execute();
+
+            # ---------- 音乐音量：帧回灌与本地 ± 统一由全局变量驱动，变化才写 ----------
+            - lambda: |-
+                static int last_vol = -1;
+                int v = id(hmp_media_volume);
+                if (v == last_vol) return;
+                last_vol = v;
+                char vb[16];
+                snprintf(vb, sizeof(vb), "%d%%", v);
+
+            # ---------- 场景按键高亮 + 二三级图标状态色：签名变化才刷新 ----------
+            - lambda: |-
+                // 用状态签名做缓存：离家/休息/语音/感应 + 6 灯 + 6 帘 + 4 空调，任一变化才整批刷新
+                const std::string sc = id(st_scene);
+                auto bit = [](float v) { return (std::isfinite(v) && v > 0.5f) ? 1 : 0; };
+                const int on_away  = (sc.find("离家") != std::string::npos) ? 1 : 0;
+                const int on_rest  = (sc.find("休息") != std::string::npos) ? 1 : 0;
+                const int on_voice = bit(id(ov_voice));
+                const int on_motion = (std::isfinite(id(sc_motion_on)) && id(sc_motion_on) > 0.5f) ? 1 : 0;
+                // 电视开关 / 回家（场景页两键，来源 switch.dian_shi_kai_guan / sensor.ju_jia_mo_shi）
+                const int on_tv  = bit(id(sc_tv));
+                const int on_home = (sc.find("在家") != std::string::npos) ? 1 : 0;
+                // NAN→0 时 bit() 都是 0，必须把"是否取到值"也纳入签名，否则关态高亮不会刷新
+                const bool tv_fin  = std::isfinite(id(sc_tv));
+                                // 感应总开关状态纳入签名（-1 未知 / 0 关 / 1 开）
+                const bool mot_fin = std::isfinite(id(sc_motion_on));
+                const int mot_on = mot_fin ? (int) id(sc_motion_on) : -1;
+                char sig[112];
+                // 末尾 4 位为四台空调模式码(ac_md1..4)：开关不变但制冷/制热切换时也要刷新卡片配色
+                snprintf(sig, sizeof(sig), "%d%d%d%d%d%d|%d%d%d%d%d%d|%d%d%d%d%d%d|%d%d%d%d%d|%d|%d%d%d%d",
+                  on_away, on_rest, on_home, on_voice, on_motion, on_tv,
+                  bit(id(dev_l1)), bit(id(dev_l2)), bit(id(dev_l3)), bit(id(dev_l4)), bit(id(dev_l5)), bit(id(dev_l6)),
+                  bit(id(dev_c1)), bit(id(dev_c2)), bit(id(dev_c3)), bit(id(dev_c4)), bit(id(dev_c5)), bit(id(dev_c6)),
+                  bit(id(dev_a1)), bit(id(dev_a2)), bit(id(dev_a3)), bit(id(dev_a4)), mot_on,
+                  tv_fin ? 1 : 0,
+                  id(ac_md1), id(ac_md2), id(ac_md3), id(ac_md4));
+                static std::string last_sig;
+                if (std::string(sig) == last_sig) return;
+                last_sig = sig;
+
+                const bool on0 = (on_away == 1), on1 = (on_rest == 1);
+                const uint32_t card_bg = hmp_pal::card(id(hmp_theme));
+                const uint32_t card_bd = hmp_pal::edge(id(hmp_theme));
+                // 其余二级页（灯光/空调/窗帘等）激活态整卡底色走主题 sel（随主题与卡片透明度）
+                // R25 恢复：场景页六键激活态整卡底色回到各自语义色（离家红/休息紫/语音青/感应黄/电视绿/回家橙），
+                //   且仅在激活时满不透明，未激活仍用主题 card + 全局卡片透明度（hmp_apply_cards 不会接管语义色）
+                const uint32_t sel_bg = hmp_pal::sel(id(hmp_theme));
+                const lv_opa_t card_op = (lv_opa_t) hmp_pal::opa(id(hmp_card_opa));
+                // 语音/感应：关闭状态反而视为"激活"（高亮样式），未取到数据(NAN)不高亮
+                const bool act2 = (std::isfinite(id(ov_voice)) && on_voice == 0);
+                const bool act3 = (std::isfinite(id(sc_motion_on)) && on_motion == 0);
+                // 离家/休息：激活时整体按键变色，横线/图标改白（文字恒白，2026-12-01 用户定）
+                lv_obj_set_style_bg_color(id(scene_btn_away),   lv_color_hex(on0 ? 0xFF5252 : card_bg), 0);
+                lv_obj_set_style_bg_color(id(scene_btn_rest),   lv_color_hex(on1 ? 0xB39DFF : card_bg), 0);
+                lv_obj_set_style_border_color(id(scene_btn_away),   lv_color_hex(on0 ? 0xFF5252 : card_bd), 0);
+                lv_obj_set_style_border_color(id(scene_btn_rest),   lv_color_hex(on1 ? 0xB39DFF : card_bd), 0);
+                lv_obj_set_style_bg_opa(id(scene_btn_away), on0 ? 255 : card_op, 0);
+                lv_obj_set_style_bg_opa(id(scene_btn_rest), on1 ? 255 : card_op, 0);
+                lv_obj_set_style_bg_color(id(scene_line_away),  lv_color_hex(on0 ? 0xFFFFFF : 0xFF5252), 0);
+                lv_obj_set_style_bg_color(id(scene_line_rest),  lv_color_hex(on1 ? 0xFFFFFF : 0xB39DFF), 0);
+                lv_obj_set_style_text_color(id(scene_icon_away),   lv_color_hex(on0 ? 0xFFFFFF : 0xFF5252), 0);
+                lv_obj_set_style_text_color(id(scene_icon_rest),   lv_color_hex(on1 ? 0xFFFFFF : 0xB39DFF), 0);
+                // 语音/感应：激活(=关)整体按键变色，横线改白；图标关=划线版、开=正常版
+                lv_obj_set_style_bg_color(id(scene_btn_voice),  lv_color_hex(act2 ? 0x4FD8FA : card_bg), 0);
+                lv_obj_set_style_bg_color(id(scene_btn_motion), lv_color_hex(act3 ? 0xFFD54F : card_bg), 0);
+                lv_obj_set_style_border_color(id(scene_btn_voice),  lv_color_hex(act2 ? 0x4FD8FA : card_bd), 0);
+                // 边框：总开关关闭(act3)整卡高亮黄 / 开启恢复主题边框色
+                lv_obj_set_style_border_color(id(scene_btn_motion), lv_color_hex(act3 ? 0xFFD54F : card_bd), 0);
+                lv_obj_set_style_bg_opa(id(scene_btn_voice), act2 ? 255 : card_op, 0);
+                lv_obj_set_style_bg_opa(id(scene_btn_motion), act3 ? 255 : card_op, 0);
+                lv_obj_set_style_bg_color(id(scene_line_voice),  lv_color_hex(act2 ? 0xFFFFFF : 0x4FD8FA), 0);
+                lv_obj_set_style_bg_color(id(scene_line_motion), lv_color_hex(act3 ? 0xFFFFFF : 0xFFD54F), 0);
+                lv_label_set_text(id(scene_icon_voice),  on_voice ? "\U000F00E6" : "\U000F0581");
+                lv_label_set_text(id(scene_icon_motion), on_motion ? "\U000F0D91" : "\U000F1435");
+                lv_obj_set_style_text_color(id(scene_icon_voice),  lv_color_hex(act2 ? 0xFFFFFF : 0x4FD8FA), 0);
+                lv_obj_set_style_text_color(id(scene_icon_motion), lv_color_hex(act3 ? 0xFFFFFF : 0xFFD54F), 0);
+                // 电视（scene_btn_tv）：主题绿 0x59D98B——开=整卡高亮（线白/图标白），关=默认底 + 图标与横线同为绿
+                const bool act_tv = (std::isfinite(id(sc_tv)) && on_tv == 1);
+                lv_obj_set_style_bg_color(id(scene_btn_tv),  lv_color_hex(act_tv ? 0x59D98B : card_bg), 0);
+                lv_obj_set_style_border_color(id(scene_btn_tv),  lv_color_hex(act_tv ? 0x59D98B : card_bd), 0);
+                lv_obj_set_style_bg_opa(id(scene_btn_tv), act_tv ? 255 : card_op, 0);
+                lv_obj_set_style_bg_color(id(scene_line_tv),  lv_color_hex(act_tv ? 0xFFFFFF : 0x59D98B), 0);
+                lv_label_set_text(id(scene_icon_tv), on_tv ? "\U000F0502" : "\U000F083B");
+                lv_obj_set_style_text_color(id(scene_icon_tv),  lv_color_hex(act_tv ? 0xFFFFFF : 0x59D98B), 0);
+                // 回家（scene_btn_home）：主题橙 0xFFA726——在家模式=整卡高亮（线白/图标白），其余=默认底 + 图标与横线同为橙
+                const bool act_home = (on_home == 1);
+                lv_obj_set_style_bg_color(id(scene_btn_home),  lv_color_hex(act_home ? 0xFFA726 : card_bg), 0);
+                lv_obj_set_style_border_color(id(scene_btn_home),  lv_color_hex(act_home ? 0xFFA726 : card_bd), 0);
+                lv_obj_set_style_bg_opa(id(scene_btn_home), act_home ? 255 : card_op, 0);
+                lv_obj_set_style_bg_color(id(scene_line_home),  lv_color_hex(act_home ? 0xFFFFFF : 0xFFA726), 0);
+                lv_obj_set_style_text_color(id(scene_icon_home),  lv_color_hex(act_home ? 0xFFFFFF : 0xFFA726), 0);
+                // 二级灯光卡：顶部装饰线 + 图标同色（开=橙 / 关=灰，对齐空调二级卡关机灰）
+                auto set_lamp_icon = [](lv_obj_t* obj, lv_obj_t* ln, float v, uint32_t on_color) {
+                  bool on = std::isfinite(v) && v > 0.5f;
+                  uint32_t col = on ? on_color : 0x93A9C4;
+                  lv_obj_set_style_text_color(obj, lv_color_hex(col), 0);
+                  lv_obj_set_style_bg_color(ln, lv_color_hex(col), 0);
+                };
+                // 二级窗帘卡：顶部装饰线 + 图标同色（开=黄 / 关=紫），靠图标形态区分帘型
+                //   图标按帘型传入：对开布帘 F1846/F1847、横向百叶 F1A2B/F1A2C
+                auto set_cover_icon = [](lv_obj_t* obj, lv_obj_t* ln, float v,
+                                         const char* ic_on, const char* ic_off) {
+                  bool on = std::isfinite(v) && v > 0.5f;
+                  uint32_t col = on ? 0xFFD54F : 0xB39DFF;
+                  lv_label_set_text(obj, on ? ic_on : ic_off);
+                  lv_obj_set_style_text_color(obj, lv_color_hex(col), 0);
+                  lv_obj_set_style_bg_color(ln, lv_color_hex(col), 0);
+                };
+                // 二级空调卡：仅图标+横线随模式变色，卡片背景与外框保持默认不随开关变化
+                //   md: 0=关机 1=制冷 2=制热 3=其他(auto/dry/fan_only)；dev 非有限一律当关机
+                //   关机=灰；制冷=亮蓝(0x00B0FF)；制热=橙(0xFFA726)；其他模式=亮蓝
+                set_lamp_icon(id(icon_light_1), id(light_line_1), id(dev_l1), 0xFFA726);
+                set_lamp_icon(id(icon_light_2), id(light_line_2), id(dev_l2), 0xFFA726);
+                set_lamp_icon(id(icon_light_3), id(light_line_3), id(dev_l3), 0xFFA726);
+                set_lamp_icon(id(icon_light_4), id(light_line_4), id(dev_l4), 0xFFA726);
+                set_lamp_icon(id(icon_light_5), id(light_line_5), id(dev_l5), 0xFFA726);
+                set_lamp_icon(id(icon_light_6), id(light_line_6), id(dev_l6), 0xFFA726);
+                // 对开布帘（餐厅/主卧/阳台左/阳台右）与横向百叶（次卧/书房）分开取图标
+                const char* cloth_on = "\U000F1846";
+                const char* cloth_off = "\U000F1847";
+                const char* blind_on = "\U000F1A2B";
+                const char* blind_off = "\U000F1A2C";
+                // R55：控件 ID 与实体下标一一对应（icon_cover_N / cover_line_N / cover_state_N ↔ dev_cN），
+                // 页面摆放顺序：餐厅(1) / 书房(5 百叶) / 次卧(4 百叶) / 主卧(3) / 阳台左(2) / 阳台右(6)
+                set_cover_icon(id(icon_cover_1), id(cover_line_1), id(dev_c1), cloth_on, cloth_off);
+                set_cover_icon(id(icon_cover_2), id(cover_line_2), id(dev_c2), cloth_on, cloth_off);
+                set_cover_icon(id(icon_cover_3), id(cover_line_3), id(dev_c3), cloth_on, cloth_off);
+                set_cover_icon(id(icon_cover_4), id(cover_line_4), id(dev_c4), blind_on, blind_off);
+                set_cover_icon(id(icon_cover_5), id(cover_line_5), id(dev_c5), blind_on, blind_off);
+                set_cover_icon(id(icon_cover_6), id(cover_line_6), id(dev_c6), cloth_on, cloth_off);
+                // 状态变化后重刷主题卡片：未激活卡片统一随主题色与卡片透明度联动
+                id(hmp_apply_cards)->execute();
+
+            # ---------- 灯光/窗帘二级：房间灯光状态（全部关闭 / N 盏灯亮）与窗帘开关状态 ----------
+            - lambda: |-
+                // 按三级灯格 I1/I2 真实物理灯下标统计，避免过道灯(5/6)错算进餐厅
+                // R60：餐厅 6 格（+厨房灯 lg24 / 水房灯 lg25）、主卧 6 格（+主卫灯 lg26）纳入房间灯数
+                static const int OFF[] = {0, 6, 12, 18, 21, 24};
+                static const int CNT[] = {6, 6, 6, 3, 3, 3};
+                static const int I1[] = {0,2,4,3,1,5, 7,8,9,10,24,25, 11,12,13,14,15,26, 16,17,18, 19,20,21, 22,23,-1};
+                static const int I2[] = {-1,-1,-1,-1,-1,6, -1,-1,-1,-1,-1,-1, -1,-1,-1,-1,-1,-1, -1,-1,-1, -1,-1,-1, -1,-1,-1};
+                static const int CIDX[] = {0, 1, 2, 3, 4, 5};  // R55：cover_state_N 直接对应 dev_cN
+                lv_obj_t* ls[6] = {id(light_state_1), id(light_state_2), id(light_state_3),
+                                   id(light_state_4), id(light_state_5), id(light_state_6)};
+                lv_obj_t* cs[6] = {id(cover_state_1), id(cover_state_2), id(cover_state_3),
+                                   id(cover_state_4), id(cover_state_5), id(cover_state_6)};
+                const float dc[6] = {id(dev_c1), id(dev_c2), id(dev_c3),
+                                     id(dev_c4), id(dev_c5), id(dev_c6)};
+                char sig[96];
+                int len = 0;
+                for (int r = 0; r < 6; r++) {
+                  int on = 0;
+                  for (int k = 0; k < CNT[r]; k++) {
+                    int g = OFF[r] + k, i1 = I1[g], i2 = I2[g];
+                    bool lit = (i1 >= 0 && i1 < (int) id(hmp_lg).size() && std::isfinite(id(hmp_lg)[i1]) && id(hmp_lg)[i1] > 0.5f) ||
+                               (i2 >= 0 && i2 < (int) id(hmp_lg).size() && std::isfinite(id(hmp_lg)[i2]) && id(hmp_lg)[i2] > 0.5f);
+                    if (lit) on++;
+                  }
+                  len += snprintf(sig + len, sizeof(sig) - len, "%d", on);
+                }
+                for (int i = 0; i < 6; i++)
+                  len += snprintf(sig + len, sizeof(sig) - len, "|%d",
+                                  (std::isfinite(dc[CIDX[i]]) && dc[CIDX[i]] > 0.5f) ? 1 : 0);
+                static std::string last_sig;
+                if (std::string(sig) == last_sig) return;
+                last_sig = sig;
+                char b[24];
+                for (int r = 0; r < 6; r++) {
+                  int on = sig[r] - '0';
+                  if (on > 0) snprintf(b, sizeof(b), "%d 盏灯亮", on);
+                  else strcpy(b, "全部关闭");
+                  lv_label_set_text(ls[r], b);
+                  lv_obj_set_style_text_color(ls[r], lv_color_hex(on > 0 ? 0xFFA726 : 0x93A9C4), 0);
+                }
+                for (int i = 0; i < 6; i++) {
+                  bool open = (sig[7 + i * 2] == '1');
+                  lv_label_set_text(cs[i], open ? "已打开" : "已关闭");
+                  // 状态字随图标与横线同色（开=黄 0xFFD54F / 关=紫 0xB39DFF）
+                  lv_obj_set_style_text_color(cs[i], lv_color_hex(open ? 0xFFD54F : 0xB39DFF), 0);
+                }
+
+            # ---------- 空调三级页：当前室温（按选中空调取各自 current_temperature，at1..at4；NAN 显示 --） ----------
+            - lambda: |-
+                static float last_rt = -999.0f;
+                const char* ent = id(hmp_target_entity).c_str();
+                float rt = NAN;
+                if (strcmp(ent, "climate.ac_02") == 0)      rt = id(ac_rt1);
+                else if (strcmp(ent, "climate.ac_01") == 0) rt = id(ac_rt2);
+                else if (strcmp(ent, "climate.ac_03") == 0) rt = id(ac_rt3);
+                else if (strcmp(ent, "climate.ac_04") == 0) rt = id(ac_rt4);
+                if (!std::isfinite(rt)) {
+                  if (last_rt != -999.0f) {
+                    last_rt = -999.0f;
+                    lv_label_set_text(id(detail_climate_roomtemp), "--");
+                  }
+                  return;
+                }
+                if (rt == last_rt) return;
+                last_rt = rt;
+                char b[16];
+                snprintf(b, sizeof(b), "%.0f℃", rt);
+                lv_label_set_text(id(detail_climate_roomtemp), b);
+
+            # ---------- 空调三级页：当前湿度（按选中空调取各自 indoor_humidity，ah1..ah4；NAN 显示 --） ----------
+            - lambda: |-
+                static float last_hum = -999.0f;
+                static std::string last_ent;
+                const char* ent = id(hmp_target_entity).c_str();
+                float hum = NAN;
+                if (strcmp(ent, "climate.ac_02") == 0)      hum = id(ac_hum1);
+                else if (strcmp(ent, "climate.ac_01") == 0) hum = id(ac_hum2);
+                else if (strcmp(ent, "climate.ac_03") == 0) hum = id(ac_hum3);
+                else if (strcmp(ent, "climate.ac_04") == 0) hum = id(ac_hum4);
+                if (!std::isfinite(hum)) {
+                  if (last_hum != -999.0f || last_ent != id(hmp_target_entity)) {
+                    last_hum = -999.0f;
+                    last_ent = id(hmp_target_entity);
+                    lv_label_set_text(id(detail_climate_humidity), "--");
+                  }
+                  return;
+                }
+                if (hum == last_hum && last_ent == id(hmp_target_entity)) return;
+                last_hum = hum;
+                last_ent = id(hmp_target_entity);
+                char b[16];
+                snprintf(b, sizeof(b), "%.0f%%", hum);
+                lv_label_set_text(id(detail_climate_humidity), b);
+
+            # ---------- 空调三级页：模式键激活高亮（数据帧 am1..am4 按实体匹配，变化才写） ----------
+            - lambda: |-
+                const char* ent = id(hmp_target_entity).c_str();
+                int md;
+                if (strcmp(ent, "climate.ac_02") == 0)      md = id(ac_md1);
+                else if (strcmp(ent, "climate.ac_01") == 0) md = id(ac_md2);
+                else if (strcmp(ent, "climate.ac_03") == 0) md = id(ac_md3);
+                else if (strcmp(ent, "climate.ac_04") == 0) md = id(ac_md4);
+                else md = -1;
+                static int last_md = -99;
+                static std::string last_ent;
+                if (md == last_md && last_ent == id(hmp_target_entity)) return;
+                last_md = md;
+                last_ent = id(hmp_target_entity);
+                lv_obj_t* btns[3] = {id(climate_mode_cool_btn), id(climate_mode_heat_btn), id(climate_mode_off_btn)};
+                lv_obj_t* txts[3] = {id(climate_mode_cool_txt), id(climate_mode_heat_txt), id(climate_mode_off_txt)};
+                const uint32_t cols[3] = {0x00B0FF, 0xFFA726, 0xFF7A7A};
+                const int th = id(hmp_theme);
+                const lv_opa_t card_op = (lv_opa_t) hmp_pal::opa(id(hmp_card_opa));
+                for (int i = 0; i < 3; i++) {
+                  // am 码：0=off 1=cool 2=heat 3=其他(auto/dry/fan_only 不亮) -1=未知
+                  bool act = (i == 2) ? (md == 0) : (md == i + 1);
+                  lv_obj_set_style_bg_color(btns[i], lv_color_hex(act ? hmp_pal::sel(th) : hmp_pal::card(th)), 0);
+                  lv_obj_set_style_bg_opa(btns[i], card_op, 0);
+                  lv_obj_set_style_border_color(btns[i], lv_color_hex(act ? cols[i] : hmp_pal::edge(th)), 0);
+                  // 激活时文字与图标/边框同色，未激活白字
+                  lv_obj_set_style_text_color(txts[i], lv_color_hex(act ? cols[i] : 0xFFFFFF), 0);
+                }
+                // R43：温度圆弧上方模式文字同步（原先只在 YAML 写死「制冷」，切房间/切模式不更新）
+                if (md == 0)      { lv_label_set_text(id(detail_ac_state), "关闭"); lv_obj_set_style_text_color(id(detail_ac_state), lv_color_hex(0x93A9C4), 0); }
+                else if (md == 2) { lv_label_set_text(id(detail_ac_state), "制热"); lv_obj_set_style_text_color(id(detail_ac_state), lv_color_hex(0xFFA726), 0); }
+                else if (md == 1) { lv_label_set_text(id(detail_ac_state), "制冷"); lv_obj_set_style_text_color(id(detail_ac_state), lv_color_hex(0x00B0FF), 0); }
+                else              { lv_label_set_text(id(detail_ac_state), "--");   lv_obj_set_style_text_color(id(detail_ac_state), lv_color_hex(0x93A9C4), 0); }
+                id(hmp_climate_arc_sync).execute();
+
+            # ---------- 空调三级页：顶部房间胶囊 + 声音/屏显胶囊颜色关联实体与状态 ----------
+            - lambda: |-
+                const char* ent = id(hmp_target_entity).c_str();
+                int bp, dp;
+                if (strcmp(ent, "climate.ac_02") == 0)      { bp = id(ac_beep1); dp = id(ac_disp1); }
+                else if (strcmp(ent, "climate.ac_01") == 0) { bp = id(ac_beep2); dp = id(ac_disp2); }
+                else if (strcmp(ent, "climate.ac_03") == 0) { bp = id(ac_beep3); dp = id(ac_disp3); }
+                else if (strcmp(ent, "climate.ac_04") == 0) { bp = id(ac_beep4); dp = id(ac_disp4); }
+                else { bp = -1; dp = -1; }
+                const int mds[4] = {id(ac_md1), id(ac_md2), id(ac_md3), id(ac_md4)};
+                std::string sig = id(hmp_target_name) + "|";
+                for (int i = 0; i < 4; i++) { sig += std::to_string(mds[i]); sig += ","; }
+                sig += std::to_string(bp) + "|" + std::to_string(dp);
+                static std::string last_sig;
+                if (sig == last_sig) return;
+                last_sig = sig;
+
+                // 顶部房间胶囊：0=关机灰 / 1=制冷蓝 / 2=制热橙 / 3=其他蓝；选中胶囊高亮
+                lv_obj_t* rb[4] = {id(ac_room_1), id(ac_room_2), id(ac_room_3), id(ac_room_4)};
+                lv_obj_t* ri[4] = {id(ac_room_icon_1), id(ac_room_icon_2), id(ac_room_icon_3), id(ac_room_icon_4)};
+                lv_obj_t* rn[4] = {id(ac_room_name_1), id(ac_room_name_2), id(ac_room_name_3), id(ac_room_name_4)};
+                const char* rnames[4] = {"客厅空调", "主卧空调", "次卧空调", "书房空调"};
+                const int th = id(hmp_theme);
+                const uint32_t card_bg = hmp_pal::card(th), card_bd = hmp_pal::edge(th);
+                const lv_opa_t card_op = (lv_opa_t) hmp_pal::opa(id(hmp_card_opa));
+                for (int i = 0; i < 4; i++) {
+                  int md = mds[i];
+                  uint32_t col = (md == 0) ? 0x93A9C4 : ((md == 2) ? 0xFFA726 : 0x00B0FF);
+                  bool sel = (id(hmp_target_name) == rnames[i]);
+                  uint32_t bg = sel ? hmp_pal::sel(th) : card_bg;
+                  uint32_t bd = (sel || md != 0) ? col : card_bd;
+                  lv_obj_set_style_bg_color(rb[i], lv_color_hex(bg), 0);
+                  lv_obj_set_style_bg_opa(rb[i], card_op, 0);
+                  lv_obj_set_style_border_color(rb[i], lv_color_hex(bd), 0);
+                  lv_obj_set_style_text_color(ri[i], lv_color_hex(col), 0);
+                  lv_obj_set_style_text_color(rn[i], lv_color_hex(sel ? 0xFFFFFF : ((md == 0) ? 0xFFFFFF : col)), 0);
+                }
+                // 声音/屏显胶囊：开=橙底橙框橙字，关/未知=主题卡片底 + 主题框线灰字
+                uint32_t bcol = (bp == 1) ? 0xFFA726 : 0x93A9C4;
+                uint32_t dcol = (dp == 1) ? 0xFFA726 : 0x93A9C4;
+                lv_obj_set_style_bg_color(id(climate_beep_btn), lv_color_hex(bp == 1 ? hmp_pal::sel(th) : card_bg), 0);
+                lv_obj_set_style_bg_opa(id(climate_beep_btn), card_op, 0);
+                lv_obj_set_style_border_color(id(climate_beep_btn), lv_color_hex(bp == 1 ? bcol : card_bd), 0);
+                lv_label_set_text(id(climate_beep_icon), bp == 1 ? "\U000F057E" : "\U000F075F");
+                lv_obj_set_style_text_color(id(climate_beep_icon), lv_color_hex(bcol), 0);
+                lv_obj_set_style_text_color(id(climate_beep_txt), lv_color_hex(bcol), 0);
+                lv_obj_set_style_bg_color(id(climate_disp_btn), lv_color_hex(dp == 1 ? hmp_pal::sel(th) : card_bg), 0);
+                lv_obj_set_style_bg_opa(id(climate_disp_btn), card_op, 0);
+                lv_obj_set_style_border_color(id(climate_disp_btn), lv_color_hex(dp == 1 ? dcol : card_bd), 0);
+                lv_label_set_text(id(climate_disp_icon), dp == 1 ? "\U000F032C" : "\U000F032E");
+                lv_obj_set_style_text_color(id(climate_disp_icon), lv_color_hex(dcol), 0);
+                lv_obj_set_style_text_color(id(climate_disp_txt), lv_color_hex(dcol), 0);
+
+            # ---------- 灯光三级页格子状态：图标/装饰线同色，开=橙 / 关=灰 ----------
+            - lambda: |-
+                static lv_obj_t* cell[] = {
+                  id(light_cell_0), id(light_cell_1), id(light_cell_2),
+                  id(light_cell_3), id(light_cell_4), id(light_cell_5)};
+                static lv_obj_t* ic[] = {
+                  id(light_cell_icon_0), id(light_cell_icon_1), id(light_cell_icon_2),
+                  id(light_cell_icon_3), id(light_cell_icon_4), id(light_cell_icon_5)};
+                static lv_obj_t* ln[] = {
+                  id(light_cell_line_0), id(light_cell_line_1), id(light_cell_line_2),
+                  id(light_cell_line_3), id(light_cell_line_4), id(light_cell_line_5)};
+                static lv_obj_t* nm[] = {
+                  id(light_cell_name_0), id(light_cell_name_1), id(light_cell_name_2),
+                  id(light_cell_name_3), id(light_cell_name_4), id(light_cell_name_5)};
+                static lv_obj_t* pw[] = {
+                  id(light_cell_pwr_0), id(light_cell_pwr_1), id(light_cell_pwr_2),
+                  id(light_cell_pwr_3), id(light_cell_pwr_4), id(light_cell_pwr_5)};
+                static std::string last_cells;
+                // 房间名入签名：不同房间灯格数量/状态组合可能相同（如阳台 3 格 vs 次卧 3 格），
+                // 不加房间名会命中签名闸门而不重绘，导致阳台晾衣架格专属配色残留到别的房间
+                std::string sig = id(hmp_target_name) + "|";
+                const size_t base = sig.size();   // 房间名前缀长度，格子状态位从 base 开始
+                for (int k = 0; k < 6; k++) {
+                  if (k < id(hmp_cell_cnt) && k < (int) id(hmp_cell_i1).size()) {
+                    int i1 = id(hmp_cell_i1)[k], i2 = id(hmp_cell_i2)[k];
+                    bool on = (i1 >= 0 && i1 < (int) id(hmp_lg).size() && id(hmp_lg)[i1] > 0.5f) ||
+                              (i2 >= 0 && i2 < (int) id(hmp_lg).size() && id(hmp_lg)[i2] > 0.5f);
+                    sig += on ? '1' : '0';
+                  } else
+                    sig += '-';
+                }
+                if (sig == last_cells) return;
+                last_cells = sig;
+                for (int k = 0; k < 6; k++) {
+                  if (k >= id(hmp_cell_cnt)) break;
+                  // 阳台 cell2（晾衣架）无灯状态回灌，图标与配色由
+                  // hmp_balcony_refresh 按本地动作态管理，此处跳过避免刷回"关"灰
+                  if (id(hmp_target_name) == "阳台" && k == 2) continue;
+                  bool on = (sig[base + k] == '1');
+                  const uint32_t fc = on ? 0xFFA726 : 0x93A9C4;   // 图标、电源图标与装饰线同色
+                  lv_obj_set_style_text_color(ic[k], lv_color_hex(fc), 0);
+                  lv_obj_set_style_text_color(pw[k], lv_color_hex(fc), 0);
+                  // R52：灯名固定白色，不随开关状态变色
+                  lv_obj_set_style_text_color(nm[k], lv_color_hex(0xFFFFFF), 0);
+                  // R53：开启态参考 HCP —— 暖橙深底 0x33270F 且 100% 不透明（不随卡片透明度消失），关态随主题 card + 全局透明度
+                  lv_obj_set_style_bg_color(cell[k], lv_color_hex(on ? hmp_pal::lit(id(hmp_theme)) : hmp_pal::card(id(hmp_theme))), 0);
+                  lv_obj_set_style_bg_opa(cell[k], on ? (lv_opa_t) LV_OPA_COVER : (lv_opa_t) hmp_pal::opa(id(hmp_card_opa)), 0);
+                  lv_obj_set_style_border_color(cell[k], lv_color_hex(on ? 0xFFA726 : hmp_pal::edge(id(hmp_theme))), 0);
+                  lv_obj_set_style_bg_color(ln[k], lv_color_hex(fc), 0);
+                }
+
+            # ---------- 窗帘三级页：状态文字 + 室内温湿度（内容变化才刷新） ----------
+            - script.execute: hmp_curtain_state_refresh
+
+            # ---------- 声音页 ASR CMD：关联 sensor.ha_mobile_panel_mqtt_asr_cmd 实体 ----------
+            - lambda: |-
+                static std::string last_asr_ui;
+                const std::string &raw = id(hmp_asr_cmd_text);
+                std::string disp;
+                if (raw.empty() || raw.find("idle") != std::string::npos || raw.find("Idle") != std::string::npos)
+                  disp = "等待语音指令";
+                else
+                  disp = raw;
+                if (disp.size() > 28) disp = disp.substr(0, 28);
+                if (disp != last_asr_ui) {
+                  last_asr_ui = disp;
+                  lv_label_set_text(id(sys_asr_cmd), disp.c_str());
+                }
+
+            # ---------- 离线指示：状态变化才刷新 ----------
+            - lambda: |-
+                static bool last_stale = true;
+                static bool last_home  = false;
+                const bool stale = (millis() - id(hmp_data_last_ms) > 15000);
+                const bool on_home = id(home_page)->is_showing();
+                if (stale == last_stale && on_home == last_home) return;
+                last_stale = stale;
+                last_home = on_home;
+                // 断云图标与状态只保留首页（第一行最右组，位于通知图标左侧）
+                // LVGL 9.6+ 有专用 lv_obj_set_hidden（set_flag 已 deprecated）；9.5 用 set_flag
+                (void) on_home;
+                #if LVGL_VERSION_MAJOR > 9 || (LVGL_VERSION_MAJOR == 9 && LVGL_VERSION_MINOR >= 6)
+                lv_obj_set_hidden(id(home_offline_icon), !stale);
+                #else
+                lv_obj_set_flag(id(home_offline_icon), LV_OBJ_FLAG_HIDDEN, !stale);
+                #endif
+
+            # ---------- 待机 / 屏保画面刷新（仅 env_page 显示时生效，见 standby_refresh.yaml）----------
+            - script.execute: hmp_standby_refresh
+
+            # ---------- 两段式自动待机 → 熄屏（参照 HCP）----------
+            # 第一段：无操作 timeout 秒 → 进入待机屏保（保持亮度显示 env_page）；
+            # 第二段：待机后再等同一个 timeout 秒 → 真正熄屏（关背光 + lvgl.pause）。
+            # R84：第二段仅在「自动熄屏」开（hmp_auto_screen_off）时执行；关掉后只停在待机屏保、永不关背光。
+            # 页面停留位置由用户操作决定，不自动跳回首页。
+            - if:
+                condition:
+                  lambda: |-
+                    return id(hmp_adopted) && id(hmp_auto_sleep_sw).state && !id(hmp_standby) && !id(hmp_screen_off)
+                           && !id(hmp_touch_active)
+                           && millis() > id(hmp_hold_until)
+                           && (millis() - id(hmp_last_touch_ms) >=
+                               (uint32_t) (id(hmp_sleep_timeout_num).state * 1000.0f));
+                then:
+                  - script.execute: enter_standby
+            - if:
+                condition:
+                  lambda: |-
+                    return id(hmp_adopted) && id(hmp_auto_sleep_sw).state && id(hmp_auto_screen_off)
+                           && id(hmp_standby) && !id(hmp_screen_off)
+                           && (millis() - id(hmp_standby_ms) >=
+                               (uint32_t) (id(hmp_sleep_timeout_num).state * 1000.0f));
+                then:
+                  - script.execute: sleep_screen

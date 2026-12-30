@@ -1,0 +1,17 @@
+# ==========================================================
+# hmp (HA Mobile Panel) — Lovelace 状态卡片
+#   显示/待机/亮度等设置统一在屏侧「设置」页修改，
+#   HA 与 MQTT 不再提供 Brightness / Sleep Timeout / Auto Sleep / Screen Light 控制。
+#   在线/心跳实体现由固件 MQTT discovery 自动生成（hmp_lb01_mqtt_<mac6>_online），不再依赖 hmp_lb01_display_online.yaml。
+# ==========================================================
+
+type: entities
+title: HA Mobile Panel LB01
+state_color: true
+entities:
+  - entity: binary_sensor.hmp_lb01_mqtt_<mac6>_online
+    name: 屏幕在线
+  - entity: sensor.hmp_lb01_mqtt_<mac6>_heartbeat
+    name: 心跳
+  - entity: media_player.ha_mobile_panel_lb01_<mac6>_speaker
+    name: 屏幕音量

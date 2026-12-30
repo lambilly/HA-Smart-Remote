@@ -1,0 +1,755 @@
+# ==========================================================
+# 二级页：空调 —— 四台空调（单排 4 列，几何与场景页一致：x=10/127/244/361，109×244）
+# 三级页：climate_detail_page —— 点某台进入，温度 ± / 开关 / 模式
+#   末行四键无装饰线，图标+文字整体居中；卡片底 220，末行 y=232（间距 12，底边距 20）
+#   点列表项时把 entity / 名称写入全局变量，三级页据此发 state/set
+#   entity 已映射为 HA 真实实体
+# ==========================================================
+
+script:
+  - id: hmp_climate_adjust
+    parameters:
+      delta: int
+    then:
+      - lambda: |-
+          int v = id(hmp_climate_temp) + delta;
+          if (v < 16) v = 16;
+          if (v > 30) v = 30;
+          id(hmp_climate_temp) = v;
+          // 记录下发时间戳：数据帧回灌同步在 8s 宽限期内不覆盖，避免旧帧打架
+          id(hmp_climate_cmd_ms) = millis();
+      - script.execute: hmp_climate_arc_sync
+      - lvgl.label.update:
+          id: detail_climate_temp_num
+          text: !lambda |-
+            char b[16];
+            snprintf(b, sizeof(b), "%d", id(hmp_climate_temp));
+            return std::string(b);
+      - mqtt.publish:
+          topic: esphome/ha-mobile-panel-lb01/state/set
+          qos: 1
+          payload: !lambda |-
+            char b[256];
+            snprintf(b, sizeof(b),
+              "{\"entity\":\"%s\",\"service\":\"climate/set_temperature\","
+              "\"data\":{\"temperature\":%d}}",
+              id(hmp_target_entity).c_str(), id(hmp_climate_temp));
+            return std::string(b);
+
+  # 圆弧滑块静默同步：温度 / 选中空调 / 模式变化时，同步圆弧数值与配色，不触发 on_value 下发
+  - id: hmp_climate_arc_sync
+    then:
+      - lambda: |-
+          const char* ent = id(hmp_target_entity).c_str();
+          int md = -1;
+          if      (strcmp(ent, "climate.ac_02") == 0) md = id(ac_md1);
+          else if (strcmp(ent, "climate.ac_01") == 0) md = id(ac_md2);
+          else if (strcmp(ent, "climate.ac_03") == 0) md = id(ac_md3);
+          else if (strcmp(ent, "climate.ac_04") == 0) md = id(ac_md4);
+          uint32_t col = (md == 0) ? 0x93A9C4 : ((md == 2) ? 0xFFA726 : 0x00B0FF);
+          id(hmp_arc_silent) = true;
+          lv_arc_set_value(id(hmp_ac_arc), id(hmp_climate_temp));
+          id(hmp_arc_silent) = false;
+          lv_obj_set_style_arc_color(id(hmp_ac_arc), lv_color_hex(0x223B54), LV_PART_MAIN);
+          lv_obj_set_style_arc_color(id(hmp_ac_arc), lv_color_hex(col), LV_PART_INDICATOR);
+          lv_obj_set_style_border_color(id(hmp_ac_arc), lv_color_hex(col), LV_PART_KNOB);
+
+  # 风速档图标/文字/颜色刷新：0=静音(蓝 fan-clock) 1=低档(绿 speed-1) 2=中档(黄 speed-2) 3=高档(橙红 fan-speed-3)
+  - id: hmp_ac_fan_refresh
+    then:
+      - lambda: |-
+          static const char* ICO[] = {"\U000F1A3A", "\U000F1472", "\U000F1473", "\U000F1474"};
+          static const uint32_t COL[] = {0x93A9C4, 0x59D98B, 0xFFD54F, 0xFF7043};
+          static const char* TXT[] = {"静音", "低档", "中档", "高档"};
+          int s = id(hmp_ac_fan);
+          if (s < 0 || s > 3) s = 0;
+          // 静音档：无档图标用蓝色，文字白色；其余档图标与文字同色
+          uint32_t icol = (s == 0) ? 0x4FC3F7 : COL[s];
+          uint32_t tcol = (s == 0) ? 0xFFFFFF : COL[s];
+          lv_label_set_text(id(detail_ac_fan_icon), ICO[s]);
+          lv_label_set_text(id(detail_ac_fan_txt), TXT[s]);
+          lv_obj_set_style_text_color(id(detail_ac_fan_icon), lv_color_hex(icol), 0);
+          lv_obj_set_style_text_color(id(detail_ac_fan_txt), lv_color_hex(tcol), 0);
+
+lvgl:
+  pages:
+    - id: climate_detail_page
+      width: 480
+      height: 320
+      bg_color: 0x0A0F18
+      bg_opa: 0%
+      scrollable: false
+      scrollbar_mode: "OFF"
+      on_load:
+        - lambda: 'id(hmp_current_page) = 255;'
+        - lvgl.label.update:
+            id: detail_climate_temp_num
+            text: !lambda |-
+              char b[16];
+              snprintf(b, sizeof(b), "%d", id(hmp_climate_temp));
+              return std::string(b);
+        - script.execute: hmp_ac_fan_refresh
+        - script.execute: hmp_climate_arc_sync
+        - script.execute: hmp_apply_cards
+        - lambda: |-
+            id(hmp_target_name) = id(hmp_climate_room);
+            lv_label_set_text(id(detail_ac_title_name), id(hmp_climate_room).c_str());
+      widgets:
+        - button:
+            x: 6
+            y: 6
+            width: 34
+            height: 34
+            bg_color: 0x0A0F18
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            pad_all: 0
+            clickable: true
+            on_press:
+              - lvgl.page.show: home_page
+        - button:
+            id: ac_room_1
+            x: 76
+            y: 10
+            width: 76
+            height: 28
+            bg_color: 0x16344A
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 14
+            pad_all: 0
+            clickable: true
+            on_press:
+              - globals.set: {id: hmp_target_entity, value: '"climate.ac_02"'}
+              - globals.set: {id: hmp_target_name, value: '"客厅空调"'}
+              - globals.set: {id: hmp_climate_room, value: '"客厅空调"'}
+              - lambda: |-
+                  if (std::isfinite(id(ac_tt1))) id(hmp_climate_temp) = (int) lroundf(id(ac_tt1));
+                  if (id(ac_fan1) >= 0) id(hmp_ac_fan) = id(ac_fan1);
+                  // R43：切房间即刷新标题与设定温度，风扇/圆弧同步（原先标题只在 on_load 写，切房间后仍显示客厅空调）
+                  lv_label_set_text(id(detail_ac_title_name), id(hmp_climate_room).c_str());
+                  char tb[8];
+                  snprintf(tb, sizeof(tb), "%d", id(hmp_climate_temp));
+                  lv_label_set_text(id(detail_climate_temp_num), tb);
+              - script.execute: hmp_ac_fan_refresh
+              - script.execute: hmp_climate_arc_sync
+            widgets:
+              - label:
+                  id: ac_room_icon_1
+                  align: left_mid
+                  x: 8
+                  y: 0
+                  text: "\U000F04B9"
+                  text_font: mdi_icons
+                  text_color: 0x93A9C4
+              - label:
+                  id: ac_room_name_1
+                  align: left_mid
+                  x: 32
+                  y: 0
+                  text: "客厅"
+                  text_font: ui_font_small
+                  text_color: 0xFFFFFF
+        - button:
+            id: ac_room_2
+            x: 164
+            y: 10
+            width: 76
+            height: 28
+            bg_color: 0x16344A
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 14
+            pad_all: 0
+            clickable: true
+            on_press:
+              - globals.set: {id: hmp_target_entity, value: '"climate.ac_01"'}
+              - globals.set: {id: hmp_target_name, value: '"主卧空调"'}
+              - globals.set: {id: hmp_climate_room, value: '"主卧空调"'}
+              - lambda: |-
+                  if (std::isfinite(id(ac_tt2))) id(hmp_climate_temp) = (int) lroundf(id(ac_tt2));
+                  if (id(ac_fan2) >= 0) id(hmp_ac_fan) = id(ac_fan2);
+                  // R43：切房间即刷新标题与设定温度，风扇/圆弧同步（原先标题只在 on_load 写，切房间后仍显示客厅空调）
+                  lv_label_set_text(id(detail_ac_title_name), id(hmp_climate_room).c_str());
+                  char tb[8];
+                  snprintf(tb, sizeof(tb), "%d", id(hmp_climate_temp));
+                  lv_label_set_text(id(detail_climate_temp_num), tb);
+              - script.execute: hmp_ac_fan_refresh
+              - script.execute: hmp_climate_arc_sync
+            widgets:
+              - label:
+                  id: ac_room_icon_2
+                  align: left_mid
+                  x: 8
+                  y: 0
+                  text: "\U000F02E3"
+                  text_font: mdi_icons
+                  text_color: 0x93A9C4
+              - label:
+                  id: ac_room_name_2
+                  align: left_mid
+                  x: 32
+                  y: 0
+                  text: "主卧"
+                  text_font: ui_font_small
+                  text_color: 0xFFFFFF
+        - button:
+            id: ac_room_3
+            x: 252
+            y: 10
+            width: 76
+            height: 28
+            bg_color: 0x16344A
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 14
+            pad_all: 0
+            clickable: true
+            on_press:
+              - globals.set: {id: hmp_target_entity, value: '"climate.ac_03"'}
+              - globals.set: {id: hmp_target_name, value: '"次卧空调"'}
+              - globals.set: {id: hmp_climate_room, value: '"次卧空调"'}
+              - lambda: |-
+                  if (std::isfinite(id(ac_tt3))) id(hmp_climate_temp) = (int) lroundf(id(ac_tt3));
+                  if (id(ac_fan3) >= 0) id(hmp_ac_fan) = id(ac_fan3);
+                  // R43：切房间即刷新标题与设定温度，风扇/圆弧同步（原先标题只在 on_load 写，切房间后仍显示客厅空调）
+                  lv_label_set_text(id(detail_ac_title_name), id(hmp_climate_room).c_str());
+                  char tb[8];
+                  snprintf(tb, sizeof(tb), "%d", id(hmp_climate_temp));
+                  lv_label_set_text(id(detail_climate_temp_num), tb);
+              - script.execute: hmp_ac_fan_refresh
+              - script.execute: hmp_climate_arc_sync
+            widgets:
+              - label:
+                  id: ac_room_icon_3
+                  align: left_mid
+                  x: 8
+                  y: 0
+                  text: "\U000F0099"
+                  text_font: mdi_icons
+                  text_color: 0x93A9C4
+              - label:
+                  id: ac_room_name_3
+                  align: left_mid
+                  x: 32
+                  y: 0
+                  text: "次卧"
+                  text_font: ui_font_small
+                  text_color: 0xFFFFFF
+        - button:
+            id: ac_room_4
+            x: 340
+            y: 10
+            width: 76
+            height: 28
+            bg_color: 0x16344A
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 14
+            pad_all: 0
+            clickable: true
+            on_press:
+              - globals.set: {id: hmp_target_entity, value: '"climate.ac_04"'}
+              - globals.set: {id: hmp_target_name, value: '"书房空调"'}
+              - globals.set: {id: hmp_climate_room, value: '"书房空调"'}
+              - lambda: |-
+                  if (std::isfinite(id(ac_tt4))) id(hmp_climate_temp) = (int) lroundf(id(ac_tt4));
+                  if (id(ac_fan4) >= 0) id(hmp_ac_fan) = id(ac_fan4);
+                  // R43：切房间即刷新标题与设定温度，风扇/圆弧同步（原先标题只在 on_load 写，切房间后仍显示客厅空调）
+                  lv_label_set_text(id(detail_ac_title_name), id(hmp_climate_room).c_str());
+                  char tb[8];
+                  snprintf(tb, sizeof(tb), "%d", id(hmp_climate_temp));
+                  lv_label_set_text(id(detail_climate_temp_num), tb);
+              - script.execute: hmp_ac_fan_refresh
+              - script.execute: hmp_climate_arc_sync
+            widgets:
+              - label:
+                  id: ac_room_icon_4
+                  align: left_mid
+                  x: 8
+                  y: 0
+                  text: "\U000F095F"
+                  text_font: mdi_icons
+                  text_color: 0x93A9C4
+              - label:
+                  id: ac_room_name_4
+                  align: left_mid
+                  x: 32
+                  y: 0
+                  text: "书房"
+                  text_font: ui_font_small
+                  text_color: 0xFFFFFF
+        - label:
+            align: top_left
+            x: 10
+            y: 62
+            width: 120
+            text: "当前温度"
+            text_font: ui_font_small
+            text_color: 0x93A9C4
+            text_align: center
+        - label:
+            id: detail_climate_roomtemp
+            align: top_left
+            x: 10
+            y: 78
+            width: 120
+            text: "--"
+            text_font: ui_font_medium
+            text_color: 0xFFFFFF
+            text_align: center
+        - label:
+            align: top_left
+            x: 190
+            y: 62
+            width: 120
+            text: "当前湿度"
+            text_font: ui_font_small
+            text_color: 0x93A9C4
+            text_align: center
+        - label:
+            id: detail_climate_humidity
+            align: top_left
+            x: 190
+            y: 78
+            width: 120
+            text: "--"
+            text_font: ui_font_medium
+            text_color: 0xFFFFFF
+            text_align: center
+        # 温度圆弧滑块（270°：135°→45°，中心 318,170、半径 84，与模拟器一致）
+        # 置于数字/±键之前创建，保证数字与按键绘制在圆弧之上
+        - arc:
+            id: hmp_ac_arc
+            x: 72
+            y: 82
+            width: 176
+            height: 176
+            min_value: 16
+            max_value: 30
+            value: 26
+            adjustable: true
+            start_angle: 135
+            end_angle: 45
+            arc_width: 8
+            arc_color: 0x223B54
+            bg_opa: 0%
+            border_width: 0
+            outline_width: 0
+            pad_all: 0
+            indicator:
+              arc_width: 8
+              arc_color: 0x00B0FF
+              bg_opa: 0%
+            knob:
+              bg_color: 0xFFFFFF
+              border_color: 0x00B0FF
+              border_width: 3
+              pad_all: 4
+              radius: 10
+            on_value:
+              - if:
+                  condition:
+                    lambda: |-
+                      if (id(hmp_arc_silent)) return false;
+                      int v = (int) std::lround(x);
+                      if (v < 16) v = 16;
+                      if (v > 30) v = 30;
+                      if (v == id(hmp_climate_temp)) return false;
+                      id(hmp_climate_temp) = v;
+                      id(hmp_climate_cmd_ms) = millis();
+                      lv_label_set_text_fmt(id(detail_climate_temp_num), "%d", v);
+                      return true;
+                  then:
+                    - mqtt.publish:
+                        topic: esphome/ha-mobile-panel-lb01/state/set
+                        qos: 1
+                        payload: !lambda |-
+                          char b[256];
+                          snprintf(b, sizeof(b),
+                            "{\"entity\":\"%s\",\"service\":\"climate/set_temperature\","
+                            "\"data\":{\"temperature\":%d}}",
+                            id(hmp_target_entity).c_str(), id(hmp_climate_temp));
+                          return std::string(b);
+        - label:
+            id: detail_ac_state
+            align: top_left
+            x: 110
+            y: 122
+            width: 100
+            text: "制冷"
+            text_font: ui_font_small
+            text_color: 0x00B0FF
+            text_align: center
+        - label:
+            id: detail_climate_temp_num
+            align: top_left
+            x: 108
+            y: 140
+            width: 78
+            height: 60
+            text: "26"
+            text_font: ui_font_temp_mid
+            text_color: 0xFFFFFF
+            text_align: center
+            long_mode: CLIP
+        - label:
+            align: top_left
+            x: 186
+            y: 158
+            text: "℃"
+            text_font: ui_font_medium
+            text_color: 0xFFFFFF
+        - button:
+            id: ac_temp_down_btn
+            x: 108
+            y: 214
+            width: 40
+            height: 40
+            bg_color: 0x16344A
+            border_color: 0x5A6472
+            border_width: 1
+            outline_width: 0
+            radius: 20
+            pad_all: 0
+            clickable: true
+            on_press:
+              - script.execute:
+                  id: hmp_climate_adjust
+                  delta: -1
+            widgets:
+              - label:
+                  align: center
+                  text: "\U000F0374"
+                  text_font: mdi_icons
+                  text_color: 0xFFFFFF
+        - button:
+            id: ac_temp_up_btn
+            x: 172
+            y: 214
+            width: 40
+            height: 40
+            bg_color: 0x16344A
+            border_color: 0x5A6472
+            border_width: 1
+            outline_width: 0
+            radius: 20
+            pad_all: 0
+            clickable: true
+            on_press:
+              - script.execute:
+                  id: hmp_climate_adjust
+                  delta: 1
+            widgets:
+              - label:
+                  align: center
+                  text: "\U000F0415"
+                  text_font: mdi_icons
+                  text_color: 0xFFFFFF
+        - button:
+            id: climate_beep_btn
+            x: 72
+            y: 266
+            width: 72
+            height: 36
+            bg_color: 0x16344A
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 18
+            pad_all: 0
+            clickable: true
+            on_press:
+              - mqtt.publish:
+                  topic: esphome/ha-mobile-panel-lb01/state/set
+                  qos: 1
+                  payload: !lambda |-
+                    char b[256];
+                    const char* ent = id(hmp_target_entity).c_str();
+                    const char* sw = "switch.ac_02_prompt_tone";
+                    if (strcmp(ent, "climate.ac_01") == 0) sw = "switch.ac_01_prompt_tone";
+                    else if (strcmp(ent, "climate.ac_03") == 0) sw = "switch.ac_03_prompt_tone";
+                    else if (strcmp(ent, "climate.ac_04") == 0) sw = "switch.ac_04_prompt_tone";
+                    snprintf(b, sizeof(b),
+                      "{\"entity\":\"%s\",\"service\":\"switch/toggle\",\"data\":{}}", sw);
+                    return std::string(b);
+              - lambda: 'id(hmp_climate_cmd_ms) = millis();'
+            widgets:
+              - label:
+                  id: climate_beep_icon
+                  align: left_mid
+                  x: 8
+                  y: 0
+                  text: "\U000F075F"
+                  text_font: mdi_icons
+                  text_color: 0x93A9C4
+              - label:
+                  id: climate_beep_txt
+                  align: left_mid
+                  x: 34
+                  y: 0
+                  text: "声音"
+                  text_font: ui_font_small
+                  text_color: 0x93A9C4
+        - button:
+            id: climate_disp_btn
+            x: 184
+            y: 266
+            width: 72
+            height: 36
+            bg_color: 0x16344A
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 18
+            pad_all: 0
+            clickable: true
+            on_press:
+              - mqtt.publish:
+                  topic: esphome/ha-mobile-panel-lb01/state/set
+                  qos: 1
+                  payload: !lambda |-
+                    char b[256];
+                    const char* ent = id(hmp_target_entity).c_str();
+                    const char* sw = "switch.ac_02_display";
+                    if (strcmp(ent, "climate.ac_01") == 0) sw = "switch.ac_01_display";
+                    else if (strcmp(ent, "climate.ac_03") == 0) sw = "switch.ac_03_display";
+                    else if (strcmp(ent, "climate.ac_04") == 0) sw = "switch.ac_04_display";
+                    snprintf(b, sizeof(b),
+                      "{\"entity\":\"%s\",\"service\":\"switch/toggle\",\"data\":{}}", sw);
+                    return std::string(b);
+              - lambda: 'id(hmp_climate_cmd_ms) = millis();'
+            widgets:
+              - label:
+                  id: climate_disp_icon
+                  align: left_mid
+                  x: 8
+                  y: 0
+                  text: "\U000F032E"
+                  text_font: mdi_icons
+                  text_color: 0x93A9C4
+              - label:
+                  id: climate_disp_txt
+                  align: left_mid
+                  x: 34
+                  y: 0
+                  text: "屏显"
+                  text_font: ui_font_small
+                  text_color: 0x93A9C4
+        - label:
+            id: detail_ac_title_icon
+            align: top_left
+            x: 333
+            y: 64
+            text: "\U000F001B"
+            text_font: mdi_icons
+            text_color: 0x4FC3F7
+        - label:
+            id: detail_ac_title_name
+            align: top_left
+            x: 359
+            y: 62
+            text: "客厅空调"
+            text_font: ui_font_large
+            text_color: 0xFFFFFF
+        - button:
+            id: climate_mode_cool_btn
+            x: 324
+            y: 122
+            width: 56
+            height: 56
+            bg_color: 0x16344A
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 28
+            pad_all: 0
+            clickable: true
+            on_press:
+              - mqtt.publish:
+                  topic: esphome/ha-mobile-panel-lb01/state/set
+                  qos: 1
+                  payload: !lambda |-
+                    char b[256];
+                    snprintf(b, sizeof(b),
+                      "{\"entity\":\"%s\",\"service\":\"climate/set_hvac_mode\","
+                      "\"data\":{\"hvac_mode\":\"cool\"}}",
+                      id(hmp_target_entity).c_str());
+                    return std::string(b);
+              - lambda: |-
+                  // 乐观更新本台空调模式码（制冷=1），数据帧 am1..am4 ≤5s 后校正
+                  const char* ent = id(hmp_target_entity).c_str();
+                  if (strcmp(ent, "climate.ac_02") == 0)      id(ac_md1) = 1;
+                  else if (strcmp(ent, "climate.ac_01") == 0) id(ac_md2) = 1;
+                  else if (strcmp(ent, "climate.ac_03") == 0) id(ac_md3) = 1;
+                  else if (strcmp(ent, "climate.ac_04") == 0) id(ac_md4) = 1;
+            widgets:
+              - label:
+                  id: climate_mode_cool_icon
+                  align: center
+                  text: "\U000F0717"
+                  text_font: mdi_icons_36
+                  text_color: 0x00B0FF
+        - label:
+            id: climate_mode_cool_txt
+            align: top_left
+            x: 316
+            y: 182
+            width: 72
+            text: "制冷"
+            text_font: ui_font_small
+            text_color: 0xFFFFFF
+            text_align: center
+        - button:
+            id: climate_mode_heat_btn
+            x: 398
+            y: 122
+            width: 56
+            height: 56
+            bg_color: 0x16344A
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 28
+            pad_all: 0
+            clickable: true
+            on_press:
+              - mqtt.publish:
+                  topic: esphome/ha-mobile-panel-lb01/state/set
+                  qos: 1
+                  payload: !lambda |-
+                    char b[256];
+                    snprintf(b, sizeof(b),
+                      "{\"entity\":\"%s\",\"service\":\"climate/set_hvac_mode\","
+                      "\"data\":{\"hvac_mode\":\"heat\"}}",
+                      id(hmp_target_entity).c_str());
+                    return std::string(b);
+              - lambda: |-
+                  // 乐观更新本台空调模式码（制热=2），数据帧 am1..am4 ≤5s 后校正
+                  const char* ent = id(hmp_target_entity).c_str();
+                  if (strcmp(ent, "climate.ac_02") == 0)      id(ac_md1) = 2;
+                  else if (strcmp(ent, "climate.ac_01") == 0) id(ac_md2) = 2;
+                  else if (strcmp(ent, "climate.ac_03") == 0) id(ac_md3) = 2;
+                  else if (strcmp(ent, "climate.ac_04") == 0) id(ac_md4) = 2;
+            widgets:
+              - label:
+                  id: climate_mode_heat_icon
+                  align: center
+                  text: "\U000F0438"
+                  text_font: mdi_icons_36
+                  text_color: 0xFFA726
+        - label:
+            id: climate_mode_heat_txt
+            align: top_left
+            x: 390
+            y: 182
+            width: 72
+            text: "制热"
+            text_font: ui_font_small
+            text_color: 0xFFFFFF
+            text_align: center
+        - button:
+            id: climate_fan_btn
+            x: 324
+            y: 206
+            width: 56
+            height: 56
+            bg_color: 0x16344A
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 28
+            pad_all: 0
+            clickable: true
+            on_press:
+              - mqtt.publish:
+                  topic: esphome/ha-mobile-panel-lb01/state/set
+                  qos: 1
+                  payload: !lambda |-
+                    char b[256];
+                    static const char* FMS[] = {"silent", "low", "medium", "high"};
+                    int nxt = (id(hmp_ac_fan) + 1) % 4;
+                    snprintf(b, sizeof(b),
+                      "{\"entity\":\"%s\",\"service\":\"climate/set_fan_mode\","
+                      "\"data\":{\"fan_mode\":\"%s\"}}",
+                      id(hmp_target_entity).c_str(), FMS[nxt]);
+                    return std::string(b);
+              - lambda: |-
+                  id(hmp_ac_fan) = (id(hmp_ac_fan) + 1) % 4;
+                  // 记录下发时间戳（外部改风速回灌的 8s 宽限起点）+ 乐观写回本台空调风速档
+                  id(hmp_ac_fan_cmd_ms) = millis();
+                  const char* ent = id(hmp_target_entity).c_str();
+                  if (strcmp(ent, "climate.ac_02") == 0)      id(ac_fan1) = id(hmp_ac_fan);
+                  else if (strcmp(ent, "climate.ac_01") == 0) id(ac_fan2) = id(hmp_ac_fan);
+                  else if (strcmp(ent, "climate.ac_03") == 0) id(ac_fan3) = id(hmp_ac_fan);
+                  else if (strcmp(ent, "climate.ac_04") == 0) id(ac_fan4) = id(hmp_ac_fan);
+              - script.execute: hmp_ac_fan_refresh
+            widgets:
+              - label:
+                  id: detail_ac_fan_icon
+                  align: center
+                  text: "\U000F1472"
+                  text_font: mdi_icons_36
+                  text_color: 0x93A9C4
+        - label:
+            id: detail_ac_fan_txt
+            align: top_left
+            x: 316
+            y: 266
+            width: 72
+            text: "风速"
+            text_font: ui_font_small
+            text_color: 0xFFFFFF
+            text_align: center
+        - button:
+            id: climate_mode_off_btn
+            x: 398
+            y: 206
+            width: 56
+            height: 56
+            bg_color: 0x16344A
+            border_color: 0x2A5A8C
+            border_width: 1
+            outline_width: 0
+            radius: 28
+            pad_all: 0
+            clickable: true
+            on_press:
+              - mqtt.publish:
+                  topic: esphome/ha-mobile-panel-lb01/state/set
+                  qos: 1
+                  payload: !lambda |-
+                    char b[256];
+                    snprintf(b, sizeof(b),
+                      "{\"entity\":\"%s\",\"service\":\"climate/turn_off\",\"data\":{}}",
+                      id(hmp_target_entity).c_str());
+                    return std::string(b);
+              - lambda: |-
+                  // 乐观更新本台空调模式码（关机=0），数据帧 am1..am4 ≤5s 后校正
+                  const char* ent = id(hmp_target_entity).c_str();
+                  if (strcmp(ent, "climate.ac_02") == 0)      id(ac_md1) = 0;
+                  else if (strcmp(ent, "climate.ac_01") == 0) id(ac_md2) = 0;
+                  else if (strcmp(ent, "climate.ac_03") == 0) id(ac_md3) = 0;
+                  else if (strcmp(ent, "climate.ac_04") == 0) id(ac_md4) = 0;
+            widgets:
+              - label:
+                  id: climate_mode_off_icon
+                  align: center
+                  text: "\U000F0425"
+                  text_font: mdi_icons_36
+                  text_color: 0xFF7A7A
+        - label:
+            id: climate_mode_off_txt
+            align: top_left
+            x: 390
+            y: 266
+            width: 72
+            text: "关机"
+            text_font: ui_font_small
+            text_color: 0xFFFFFF
+            text_align: center

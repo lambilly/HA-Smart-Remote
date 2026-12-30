@@ -76,6 +76,11 @@ def load_ignores():
 
 IGNORES = load_ignores()
 
+# ESPHome 配网热点的公开固定常量（非隐私信息，不计入泄露）：
+#   192.168.4.1            = ESPHome captive portal 默认网关
+#   password: "hmp12345"   = HMP-LB01 公开配网热点密码（不是家里 WiFi 密码）
+PUBLIC_CONSTANTS = {"192.168.4.1", 'password: "hmp12345"'}
+
 
 def ignored(rel):
     rel = rel.replace(os.sep, "/")
@@ -135,6 +140,8 @@ def main():
                 if not m:
                     continue
                 snippet = m.group(0)
+                if snippet in PUBLIC_CONSTANTS:
+                    continue
                 # 过滤文档里明显是占位/示例的写法
                 if any(k in snippet.lower() for k in ("example", "your_", "xxx", "<", "${")):
                     continue
