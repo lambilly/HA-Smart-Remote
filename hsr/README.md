@@ -1,4 +1,7 @@
-# HA Smart Remote
+# HA Smart Remote 1.0（HSR 经典版固件）
+
+> 本目录 `hsr/` 收纳 **固件 1.0** 的全部内容（主配置、板级、UI、HA 包、硬件接线、外壳、工具与完整说明）。
+> 想找 **固件 2.0（HMP-LB01）** 或两版对照，请回到 [仓库总 README](../README.md)。
 
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Platform](https://img.shields.io/badge/MCU-ESP32--S3%20N16R8-red.svg)
@@ -419,7 +422,11 @@ v2 相对已打印回货的 v1 改动：窗口沿口加厚（消除翘边）、T
 
 ## 项目结构
 
+以下为 `hsr/` 目录内部（与固件 2.0 的 `hmp-lb01/` 互不覆盖；硬件资料两版共用）：
+
 ```
+hsr/
+  README.md                 本文件（固件 1.0 完整说明）
 ha-smart-remote.yaml      主配置（ESPHome 入口：MQTT / globals / 脚本 / ASR）
 secrets.yaml.example      凭据模板
 board/board_hsr.yaml      板级：ESP32 / PSRAM / SPI / I2C / 显示 / 触摸 / 音频 / LVGL
@@ -480,6 +487,7 @@ tools/                    脱密扫描、id/页面静态校验、实体回填
 项目不在本机编译（Windows 下耗时长且不可靠），改动后先跑静态检查，再在 HA 侧编译：
 
 ```bash
+# 以下命令在 hsr/ 目录下执行（check_sensitive.py 从仓库根扫描两版）
 python tools/check_ids.py         # id() 引用是否都有定义 + 重复 YAML 键
 python tools/check_pages.py       # 页面定义与 lvgl.page.show 目标是否对得上
 python tools/check_sensitive.py   # 提交前扫描：IP / 凭据 / 设备序列号 / 本地路径
@@ -569,6 +577,6 @@ Midea 集成里静音风速的取值是 `silent`（不是 `quiet`），固件已
 - 串口按行读取组件：[ESPHome-UART-Read-Line-Sensor](https://github.com/MexHigh/ESPHome-UART-Read-Line-Sensor)
 - 语音模块：天问 ASR-PRO
 
-本项目以 **MIT** 许可发布，见 [LICENSE](LICENSE)。硬件接线、外壳与固件可自由用于个人与商业项目，保留版权声明即可。
+本项目以 **MIT** 许可发布，见 [LICENSE](../LICENSE)。硬件接线、外壳与固件可自由用于个人与商业项目，保留版权声明即可。
 
 > 如果你照着做了一台，欢迎开 issue 说说你的改动——尤其是换屏型号或换了电源方案的部分。

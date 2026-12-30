@@ -7,7 +7,7 @@
 - 板级配置：[`ha_mobile_panel_lb01/board/board_hmp_lb01.yaml`](ha_mobile_panel_lb01/board/board_hmp_lb01.yaml)
 - 浏览器预览：双击 [`preview/index.html`](preview/index.html)（不用焊板即可看全部页面）
 
-仓库总入口与版本对比见 [顶层 README](../README.md)；旧版 1.0 说明见 [`README-HSR-1.0.md`](../README-HSR-1.0.md)。
+仓库总入口与版本对比见 [顶层 README](../README.md)；旧版 1.0（HSR 经典版）说明见 [`hsr/README.md`](../hsr/README.md)。
 
 ---
 
@@ -15,7 +15,7 @@
 
 ### ① 硬件完全一样
 
-沿用 HSR 实机板：**ESP32-S3 N16R8 + ST7796S SPI 屏 + FT6336U 触摸 + MAX98357A 功放（SD=GPIO21）+ ASR-PRO + IP5407 锂电**。接线与外壳直接照仓库共用的 [`hardware/`](../hardware/) 与 [`case/`](../case/)，不需要改任何焊线。
+沿用 HSR 实机板：**ESP32-S3 N16R8 + ST7796S SPI 屏 + FT6336U 触摸 + MAX98357A 功放（SD=GPIO21）+ ASR-PRO + IP5407 锂电**。接线与外壳直接照仓库共用的 [`hsr/hardware/`](../hsr/hardware/) 与 [`hsr/case/`](../hsr/case/)，不需要改任何焊线。
 
 ### ② 设备身份是「新建」的，不是覆盖旧 HSR
 
@@ -182,7 +182,7 @@ UI 与全局 ID 沿用 `hmp_*` 命名以与 HMP 2.0.0 同源；硬件差异全�
 ## 5. FAQ
 
 **Q：和旧 HSR 1.0 刷在同一块板上，会不会冲突？**
-不会同时运行在一块板上（固件二选一），但两块板分别刷两版可以同时在线：设备名、MQTT 主题、HA 实体前缀全部隔离。想回退，重新烧 `ha-smart-remote.yaml` 即可；旧 HA 包在 [`../ha/`](../ha/) 与 [`../README-HSR-1.0.md`](../README-HSR-1.0.md)。
+不会同时运行在一块板上（固件二选一），但两块板分别刷两版可以同时在线：设备名、MQTT 主题、HA 实体前缀全部隔离。想回退，重新烧 [`hsr/ha-smart-remote.yaml`](../hsr/ha-smart-remote.yaml) 即可；旧 HA 包在 [`hsr/ha/`](../hsr/ha/)，完整说明见 [`hsr/README.md`](../hsr/README.md)。
 
 **Q：屏亮但全白 / 花屏，或触摸偏移？**
 先查 `board_hmp_lb01.yaml` 的 `invert_colors`、`color_order` 与 `transform.mirror_x`。HSR 实机验证组合：rotation 270 + mirror_x true；SPI 40MHz、CS=IO10 / DC=IO9 / RST=IO8、触摸 I2C 0x38（IO6/7）。

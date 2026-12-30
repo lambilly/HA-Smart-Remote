@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """提交前脱密检查：扫描内网地址、凭据、设备序列号、本地路径等可识别信息。
 
-用法：
-    python tools/check_sensitive.py            # 只跑检查
-    python tools/check_sensitive.py --strict   # 有 HIGH 命中即返回非零退出码
-    python tools/check_sensitive.py --all      # 同时检查默认忽略的目录
+用法（在仓库根目录执行，覆盖 hsr/ 与 hmp-lb01/ 两版）：
+    python hsr/tools/check_sensitive.py            # 只跑检查
+    python hsr/tools/check_sensitive.py --strict   # 有 HIGH 命中即返回非零退出码
+    python hsr/tools/check_sensitive.py --all      # 同时检查默认忽略的目录
 
 默认跳过：.git / .workbuddy / backups / deploy / fonts / sounds
 以及 ha/ENTITIES.local.md（本地私密映射表）。
@@ -14,7 +14,8 @@ import fnmatch
 import os
 import re
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# 本脚本位于 hsr/tools/，向上三级即仓库根目录，可一次扫描两代固件
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 SKIP_DIRS = {".git", ".workbuddy", "backups", "deploy", "fonts", "sounds",
              "__pycache__", ".esphome", ".pio", "node_modules"}
