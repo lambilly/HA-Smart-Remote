@@ -2,7 +2,7 @@
 
 > **一句话**：硬件一字不改，把 [HA Mobile Panel v2.0.0](https://github.com/lambilly/HA-Mobile-Panel) 的全套界面搬到 HSR 这块 3.5 寸屏上，并新建一个独立设备身份，与旧 HSR 1.0 互不冲突。
 
-- 固件版本：`v2.0.0-LB01-R1`
+- 固件版本：`v2.0.0-R3`
 - 主配置：[`ha-mobile-panel-lb01.yaml`](ha-mobile-panel-lb01.yaml)
 - 板级配置：[`ha_mobile_panel_lb01/board/board_hmp_lb01.yaml`](ha_mobile_panel_lb01/board/board_hmp_lb01.yaml)
 - 浏览器预览：双击 [`preview/index.html`](preview/index.html)（不用焊板即可看全部页面）

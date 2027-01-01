@@ -78,12 +78,12 @@
       <div class="toast" id="toast"></div>
     </div>
   </div>
-  <div class="cap">HMP-LB01 硬件 UI 1:1 模拟 · 480×320 | v2.0.0 · 20261230-R97 | 点击屏幕交互</div>
+  <div class="cap">HMP-LB01 硬件 UI 1:1 模拟 · 480×320 | v2.0.0-R3 · 20261231-R3 | 点击屏幕交互</div>
 </div>
 
 <aside class="side">
   <h1>HMP 烧录屏 · 硬件 UI 模拟</h1>
-  <div class="sub">D:/HA Mobile Panel · 480×320 · 固件 <span id="fwver">v2.0.0 · 20261230-R97</span> · 数据为演示值</div>
+  <div class="sub">D:/HA Mobile Panel · 480×320 · 固件 <span id="fwver">v2.0.0 · 20261231-R3</span> · 数据为演示值</div>
   <h3>快速跳页</h3>
   <div class="jump" id="jump"></div>
   <h3>状态演示</h3>
@@ -182,7 +182,7 @@ const ROOMS = {"N":["客厅灯","灯带","筒灯","电视灯","橱柜灯","过�
   R.OFF.splice(0,6, 0,6,12,18,21,24);
   R.CNT.splice(0,6, 6,6,6,3,3,3);
 })();
-const FW_VERSION = 'v2.0.0 · 20261230-R97';   // 固件版本标识（对应 HCP 设置页「固件版本」行）
+const FW_VERSION = 'v2.0.0 · 20261231-R3';   // 固件版本标识（对应 HCP 设置页「固件版本」行）
 let homeV2On = !/[?&]home=v1/.test(location.search);   // 首页 v2 改版（仅模拟器；?home=v1 看旧版）
 
 /* ================= 基础工具 ================= */
@@ -729,7 +729,7 @@ const PAGE_V2 = (() => {
   // 系统信息（HCP 设备 / 网络 / 维护按钮）
   const sysRows=[['\u{F0004}','设备名称','sys_dev_name','HA移动面板'],
     ['\u{F02FD}','设备 ID','sys_dev_id','ha-mobile-panel-lb01-xxxxxx'],
-    ['\u{F061A}','固件版本','sys_fw_ver','v2.0.0 · 20261230-R97']];
+    ['\u{F061A}','固件版本','sys_fw_ver','v2.0.0 · 20261231-R3']];
   out['settings_system'] = [
     ...SET_HDR('系统信息','settings_system_datetime'), GRP_AT('设备',58),
     SET_CARD(58,82,sysRows.flatMap(([ic,lb,id,v],i)=>[

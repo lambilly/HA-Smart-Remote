@@ -97,7 +97,7 @@ script:
           else id(hmp_media_mute_r) = !id(hmp_media_mute_r);
           id(hmp_media_detail_refresh)->execute();
       - mqtt.publish:
-          topic: esphome/ha-mobile-panel-lb01/state/set
+          topic: !lambda 'return hmp::mqtt_topic("state/set");'
           qos: 1
           payload: !lambda |-
             char b[256];
@@ -119,7 +119,7 @@ script:
           id(hmp_media_detail_refresh)->execute();
       - script.execute: hmp_media_cur_entity
       - mqtt.publish:
-          topic: esphome/ha-mobile-panel-lb01/state/set
+          topic: !lambda 'return hmp::mqtt_topic("state/set");'
           qos: 1
           payload: !lambda |-
             char b[256];
@@ -136,7 +136,7 @@ script:
           id(hmp_media_detail_refresh)->execute();
       - script.execute: hmp_media_cur_entity
       - mqtt.publish:
-          topic: esphome/ha-mobile-panel-lb01/state/set
+          topic: !lambda 'return hmp::mqtt_topic("state/set");'
           qos: 1
           payload: !lambda |-
             char b[256];
@@ -151,7 +151,7 @@ script:
       - lambda: 'id(hmp_media_pwr_state) = !id(hmp_media_pwr_state);'
       - script.execute: hmp_media_detail_refresh
       - mqtt.publish:
-          topic: esphome/ha-mobile-panel-lb01/state/set
+          topic: !lambda 'return hmp::mqtt_topic("state/set");'
           qos: 1
           payload: '{"entity":"switch.cmpower_w1_slave_switch","service":"switch/toggle","data":{}}'
 
@@ -173,7 +173,7 @@ script:
             lambda: 'return publish;'
           then:
             - mqtt.publish:
-                topic: esphome/ha-mobile-panel-lb01/state/set
+                topic: !lambda 'return hmp::mqtt_topic("state/set");'
                 qos: 1
                 payload: !lambda |-
                   char b[256];
@@ -192,7 +192,7 @@ script:
     then:
       - script.execute: hmp_media_cur_entity
       - mqtt.publish:
-          topic: esphome/ha-mobile-panel-lb01/state/set
+          topic: !lambda 'return hmp::mqtt_topic("state/set");'
           qos: 1
           payload: !lambda |-
             char b[256];

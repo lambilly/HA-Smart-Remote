@@ -14,10 +14,10 @@
 #   MQTT 根 esphome/ha-mobile-panel-lb01-<mac6>（运行时），方向由路径语义区分：
 #     cmd/   = HA → 屏   frame / notify / asr / ack（屏用 esphome/+/cmd/* 订阅并按 payload.mac 过滤）
 #     state/ = 屏 → HA   logs / heartbeat / reset_reason / set / asr
-#     UI 按钮固定发 esphome/ha-mobile-panel-lb01/state/set（与 HA 侧控制桥一致）
+#     UI 按钮按运行时 <root>/state/set 发（<root>=esphome/ha-mobile-panel-lb01-<mac6>），HA 侧控制桥订阅 esphome/+/state/set
 #   UI：页面 YAML 见 ha_mobile_panel_lb01/ui_ha_mobile_panel_lb01/；
 #     资源见 ha_mobile_panel_lb01/assets/、fonts/、sounds/
-#   ★ 固件版本：v2.0.0-LB01-R1（UI 基线 HMP v2.0.0-R97），见 project.version
+#   ★ 固件版本：v2.0.0-R3（与 HMP v2.0.0-R3 同号：日志主题分离 + 车位空闲改灰 + 30 槽通知），见 project.version
 #   HA 侧配套包见 ha_mobile_panel_lb01/ha/，实体清单集中在 hmp_lb01_display_push.yaml 的 SLOT 表
 #   目录约定：本主配置位于 esphome 根目录，其余全部位于 ha_mobile_panel_lb01/ 下
 # ==========================================================
@@ -65,9 +65,9 @@ esphome:
   project:
     # ESPHome 2026.12：project.name 必须为「命名空间.项目名」格式
     name: "hmp_lb01.ha_mobile_panel_lb01"
-    version: "v2.0.0-LB01-R1"
+    version: "v2.0.0-R3"
   # 2026.12 起 esphome: 不再支持 device_description，改用 comment（HA 设备信息展示）
-  comment: "HMP-LB01 v2.0.0-LB01-R1 · HSR 硬件 480x320 · ST7796S SPI · FT6336U · MAX98357A"
+  comment: "HMP-LB01 v2.0.0-R3 · HSR 硬件 480x320 · ST7796S SPI · FT6336U · MAX98357A"
   includes:
     - ha_mobile_panel_lb01/include/hmp_lb01_theme.h
     - ha_mobile_panel_lb01/include/hmp_lb01_notify_store.h
@@ -331,6 +331,9 @@ mqtt:
               then:
                 - lambda: 'id(hmp_boot_loading) = false;'
                 - lvgl.page.show: home_page
+  # R99（同步 HMP）：此处为编译期默认占位；on_boot 调用 hmp::apply_mqtt_prefix() 时
+  #   运行时经 set_log_message_template() 切到 esphome/ha-mobile-panel-lb01-<mac6>/state/logs
+  #   避免多台 LB01 的日志写到同一主题互相覆盖
   log_topic:
     topic: ${topic_state}/logs
     level: INFO
@@ -1468,7 +1471,7 @@ text_sensor:
     bssid:
       name: "WiFi BSSID"
   # ASR-PRO 串口指令（按行收，\r 行尾）。internal 不走 Native API；
-  #   指令统一发 MQTT esphome/ha-mobile-panel-lb01/asr，HA 侧建 MQTT 实体
+  #   指令统一发 MQTT <root>/state/asr（<root>=esphome/ha-mobile-panel-lb01-<mac6>），HA 侧建 MQTT 实体
   #   sensor.ha_mobile_panel_mqtt_asr_cmd，NR / 自动化只订阅这一个数据源（与 HPH 1.0 一致）
   - platform: uart_read_line_sensor
     id: hmp_asr_cmd
@@ -1740,7 +1743,7 @@ script:
             - switch.turn_off: hmp_amp_sd
 
   # ASR 指令统一调度：串口 ASR-PRO 与 MQTT cmd/asr 远程入口共用同一套逻辑（移植自 HPH 1.0）
-  #   全量上报 MQTT esphome/ha-mobile-panel-lb01/asr；PAGE_* 切页（熄屏先唤醒）；SCREEN_SLEEP 熄屏
+  #   全量上报 MQTT <root>/state/asr；PAGE_* 切页（熄屏先唤醒）；SCREEN_SLEEP 熄屏
   - id: hmp_asr_dispatch
     mode: restart
     parameters:

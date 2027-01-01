@@ -26,7 +26,7 @@ script:
             snprintf(b, sizeof(b), "%d", id(hmp_climate_temp));
             return std::string(b);
       - mqtt.publish:
-          topic: esphome/ha-mobile-panel-lb01/state/set
+          topic: !lambda 'return hmp::mqtt_topic("state/set");'
           qos: 1
           payload: !lambda |-
             char b[256];
@@ -367,7 +367,7 @@ lvgl:
                       return true;
                   then:
                     - mqtt.publish:
-                        topic: esphome/ha-mobile-panel-lb01/state/set
+                        topic: !lambda 'return hmp::mqtt_topic("state/set");'
                         qos: 1
                         payload: !lambda |-
                           char b[256];
@@ -466,7 +466,7 @@ lvgl:
             clickable: true
             on_press:
               - mqtt.publish:
-                  topic: esphome/ha-mobile-panel-lb01/state/set
+                  topic: !lambda 'return hmp::mqtt_topic("state/set");'
                   qos: 1
                   payload: !lambda |-
                     char b[256];
@@ -511,7 +511,7 @@ lvgl:
             clickable: true
             on_press:
               - mqtt.publish:
-                  topic: esphome/ha-mobile-panel-lb01/state/set
+                  topic: !lambda 'return hmp::mqtt_topic("state/set");'
                   qos: 1
                   payload: !lambda |-
                     char b[256];
@@ -572,7 +572,7 @@ lvgl:
             clickable: true
             on_press:
               - mqtt.publish:
-                  topic: esphome/ha-mobile-panel-lb01/state/set
+                  topic: !lambda 'return hmp::mqtt_topic("state/set");'
                   qos: 1
                   payload: !lambda |-
                     char b[256];
@@ -620,7 +620,7 @@ lvgl:
             clickable: true
             on_press:
               - mqtt.publish:
-                  topic: esphome/ha-mobile-panel-lb01/state/set
+                  topic: !lambda 'return hmp::mqtt_topic("state/set");'
                   qos: 1
                   payload: !lambda |-
                     char b[256];
@@ -668,7 +668,7 @@ lvgl:
             clickable: true
             on_press:
               - mqtt.publish:
-                  topic: esphome/ha-mobile-panel-lb01/state/set
+                  topic: !lambda 'return hmp::mqtt_topic("state/set");'
                   qos: 1
                   payload: !lambda |-
                     char b[256];
@@ -721,7 +721,7 @@ lvgl:
             clickable: true
             on_press:
               - mqtt.publish:
-                  topic: esphome/ha-mobile-panel-lb01/state/set
+                  topic: !lambda 'return hmp::mqtt_topic("state/set");'
                   qos: 1
                   payload: !lambda |-
                     char b[256];

@@ -257,7 +257,7 @@ script:
                 // -1 待机 → 0 上升 → 1 下降 → 2 暂停 → 0 上升 …
                 id(hmp_airer_step) = (id(hmp_airer_step) + 1) % 3;
             - mqtt.publish:
-                topic: esphome/ha-mobile-panel-lb01/state/set
+                topic: !lambda 'return hmp::mqtt_topic("state/set");'
                 qos: 1
                 payload: !lambda |-
                   char b[256];
@@ -273,7 +273,7 @@ script:
             lambda: 'return (size_t)cell < id(hmp_cell_e1).size() && !(id(hmp_target_name) == "阳台" && cell == 2);'
           then:
             - mqtt.publish:
-                topic: esphome/ha-mobile-panel-lb01/state/set
+                topic: !lambda 'return hmp::mqtt_topic("state/set");'
                 qos: 1
                 payload: !lambda |-
                   char b[192];
@@ -286,7 +286,7 @@ script:
             lambda: 'return (size_t)cell < id(hmp_cell_e2).size() && !id(hmp_cell_e2)[cell].empty() && !(id(hmp_target_name) == "阳台" && cell == 2);'
           then:
             - mqtt.publish:
-                topic: esphome/ha-mobile-panel-lb01/state/set
+                topic: !lambda 'return hmp::mqtt_topic("state/set");'
                 qos: 1
                 payload: !lambda |-
                   char b[192];

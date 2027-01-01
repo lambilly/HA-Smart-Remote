@@ -514,7 +514,7 @@ lvgl:
               - lambda: 'id(hmp_curtain_cmd_ms) = millis();'
               - script.execute: hmp_curtain_state_refresh
               - mqtt.publish:
-                  topic: esphome/ha-mobile-panel-lb01/state/set
+                  topic: !lambda 'return hmp::mqtt_topic("state/set");'
                   qos: 1
                   payload: !lambda |-
                     char b[256];
@@ -551,7 +551,7 @@ lvgl:
               - lambda: 'id(hmp_curtain_cmd_ms) = millis();'
               - script.execute: hmp_curtain_state_refresh
               - mqtt.publish:
-                  topic: esphome/ha-mobile-panel-lb01/state/set
+                  topic: !lambda 'return hmp::mqtt_topic("state/set");'
                   qos: 1
                   payload: !lambda |-
                     char b[256];
@@ -588,7 +588,7 @@ lvgl:
               - lambda: 'id(hmp_curtain_cmd_ms) = millis();'
               - script.execute: hmp_curtain_state_refresh
               - mqtt.publish:
-                  topic: esphome/ha-mobile-panel-lb01/state/set
+                  topic: !lambda 'return hmp::mqtt_topic("state/set");'
                   qos: 1
                   payload: !lambda |-
                     char b[256];

@@ -149,6 +149,6 @@ lvgl:
             id: prov_mac6
             x: 16
             y: 300
-            text: "MAC：xx:xx:xx:xx:xx:xx · 设备编号：<mac6> · HMP-LB01 MQTT <mac6>"
+            text: "MAC：XX:XX:XX:XX:XX:XX · 设备编号：<mac6> · HMP-LB01 MQTT <mac6>"
             text_font: ui_font_small
             text_color: 0x93A9C4

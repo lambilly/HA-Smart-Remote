@@ -15,7 +15,7 @@ flowchart LR
   F --> G1["补 mac · <mac6>"]
   G1 --> H1["MQTT out<br/>esphome/ha-mobile-panel-lb01-<mac6>/cmd/notify"]
   H1 --> I["ESPHome on_message<br/>esphome/+/cmd/notify"]
-  I --> J["mac 校验 → ns_notify::push<br/>8 槽环形缓冲"]
+  I --> J["mac 校验 → ns_notify::push<br/>30 槽环形缓冲"]
   J --> K["首页铃铛角标 + 通知页"]
 ```
 
@@ -27,7 +27,7 @@ flowchart LR
 | 模板传感器 | 把「创建通知」这个**服务调用事件**变成**实体状态变化**，Node-RED 的 `events:state` 节点才能监听 |
 | Node-RED 清洗 | 屏幕只有 12px 字库（GB2312 + ASCII + 53 个 MDI 图标字形）和 480px 宽；HTML、emoji、超长行、生僻字都要在推之前处理掉 |
 | 按面板补 mac | 固件校验载荷里的 `mac`，与面板编号不一致直接丢弃；一台一主题、一台一 mac，互不干扰 |
-| 固件入库 | 再做一遍归一化 / 断条 / 硬折行 / 去重，放进 8 槽环形缓冲，供通知页翻看 |
+| 固件入库 | 再做一遍归一化 / 断条 / 硬折行 / 去重，放进 30 槽环形缓冲，供通知页翻看 |
 
 ---
 
@@ -216,7 +216,7 @@ mosquitto_pub -h <broker> -p 1883 -q 1 \
 3. 标题 `clip(…, 72B)`；正文先截 3300B（给折行插入的 `\n` 留余量）。
 4. `split_items` → `wrap_hard`（≤425px）→ `clip(…, 3500B)`。
 5. **去重**：遍历全部有效槽，标题 + 正文完全相同直接丢弃（QoS 1 重投、NR 重复推送都不会把未读数刷高；因为上方 `ts` 每次都变，所以只比标题和正文）。
-6. 写入 8 槽环形缓冲：`head` 前移、`count` 饱和、新槽清 `read`、重算 `unread`、`rev++`。
+6. 写入 30 槽环形缓冲：`head` 前移、`count` 饱和、新槽清 `read`、重算 `unread`、`rev++`。
 7. 其它操作：`mark_read(i)`（翻到即已读）、`remove_at(i)`、`clear_all()`。
 
 ### 4.3 显示

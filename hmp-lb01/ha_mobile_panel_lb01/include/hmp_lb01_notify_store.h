@@ -1,5 +1,5 @@
 // ==========================================================
-// v2.0 NOTIFY：通知环形缓冲（8 槽）
+// v2.0 NOTIFY：通知环形缓冲（R3 起 30 槽，此前 8 槽）
 // ----------------------------------------------------------
 // 设计要点：
 //   · 热点在 MQTT 回调里写入、在页面 1s 巡检里读取，两边都在主线程，
@@ -28,8 +28,9 @@ struct Slot {
   bool read = false;   // 已读标记：翻看过的条才消未读，来回翻不重复减
 };
 
-static Slot slots[8];
-static int count = 0;     // 有效条数 0..8
+static const int CAP = 30;   // R3：容量 8 → 30（用户确认正文多在 100 字内，典型约 10KB，最坏约 105KB DRAM，ESP32-S3 充足）
+static Slot slots[CAP];
+static int count = 0;     // 有效条数 0..CAP
 static int head = 0;      // 下一条写入位置
 static int unread = 0;    // 未读条数（进通知页清零）
 static int view = 0;      // 当前浏览位置：0 = 最新，越大越旧
@@ -390,12 +391,12 @@ static std::string wrap_hard(const std::string &s) {
 // 去重已并入 push（见下），这里不再单独暴露 is_dup
 
 // 重算未读数：遍历有效槽，统计尚未翻看（read=false）的条数。
-// 8 槽环形缓冲覆盖旧条目时必须重算，不能简单 ++（否则未读会随推送次数无限累加，
-// 与实际最多 8 条脱钩）。
+// CAP 槽环形缓冲覆盖旧条目时必须重算，不能简单 ++（否则未读会随推送次数无限累加，
+// 与实际最多 CAP 条脱钩）。
 static void recalc_unread() {
   unread = 0;
   for (int k = 0; k < count; k++) {
-    if (!slots[((head - 1 - k) % 8 + 8) % 8].read) unread++;
+    if (!slots[((head - 1 - k) % CAP + CAP) % CAP].read) unread++;
   }
 }
 
@@ -417,7 +418,7 @@ static void push(const std::string &title, const std::string &msg, uint32_t ts) 
   //   NR 每次都用当前时间当 ts，ts 永远不同，导致重复入列把未读数刷高。
   //   改为遍历全部有效槽，只要标题+正文相同就视作同一条，直接跳过。
   for (int k = 0; k < count; k++) {
-    const Slot &old = slots[((head - 1 - k) % 8 + 8) % 8];
+    const Slot &old = slots[((head - 1 - k) % CAP + CAP) % CAP];
     if (old.title == t && old.msg == b) return;
   }
 
@@ -426,8 +427,8 @@ static void push(const std::string &title, const std::string &msg, uint32_t ts) 
   s.msg = b;
   s.ts = tt;
   s.read = false;      // 槽位复用，必须清掉上一条的已读标记
-  head = (head + 1) % 8;
-  if (count < 8) count++;
+  head = (head + 1) % CAP;
+  if (count < CAP) count++;
   recalc_unread();   // 覆盖旧槽后按实际未读重算（不再简单 ++）
   rev++;
 }
@@ -435,7 +436,7 @@ static void push(const std::string &title, const std::string &msg, uint32_t ts) 
 // 翻看第 i 条（0 = 最新）：未读才消；已读条再翻不重复减
 static void mark_read(int i) {
   if (i < 0 || i >= count) return;
-  Slot &s = slots[((head - 1 - i) % 8 + 8) % 8];
+  Slot &s = slots[((head - 1 - i) % CAP + CAP) % CAP];
   if (s.read) return;
   s.read = true;
   recalc_unread();
@@ -443,7 +444,7 @@ static void mark_read(int i) {
 
 // 清空全部（切换条「全部删除」用）
 static void clear_all() {
-  for (int i = 0; i < 8; i++) {
+  for (int i = 0; i < CAP; i++) {
     slots[i].title.clear();
     slots[i].msg.clear();
     slots[i].ts = 0;
@@ -460,13 +461,13 @@ static void clear_all() {
 static const Slot &at(int i) {
   static Slot empty_slot;
   if (i < 0 || i >= count) return empty_slot;
-  return slots[((head - 1 - i) % 8 + 8) % 8];
+  return slots[((head - 1 - i) % CAP + CAP) % CAP];
 }
 
 // 删除第 i 条（0 = 最新）：把剩下的按“旧→新”重排回数组，保持环形不变式
 static void remove_at(int i) {
   if (i < 0 || i >= count) return;
-  Slot tmp[8];
+  Slot tmp[CAP];
   int n = 0;
   for (int k = count - 1; k >= 0; k--) {     // 从最旧到最新
     if (k == i) continue;
@@ -474,7 +475,7 @@ static void remove_at(int i) {
   }
   for (int k = 0; k < n; k++) slots[k] = tmp[k];
   count = n;
-  head = n % 8;
+  head = n % CAP;
   if (view > count - 1) view = (count > 0) ? count - 1 : 0;
   // 被删的条可能是未读：重排后按已读标记重算未读数
   unread = 0;
