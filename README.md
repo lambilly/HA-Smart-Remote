@@ -1,11 +1,17 @@
-# HA Smart Remote
+<div align="center">
 
-![License](https://img.shields.io/badge/license-MIT-blue.svg)
-![MCU](https://img.shields.io/badge/MCU-ESP32--S3%20N16R8-red.svg)
-![Framework](https://img.shields.io/badge/framework-ESPHome-1f8a70.svg)
-![Display](https://img.shields.io/badge/display-ST7796S%203.5%22-orange.svg)
+# HA Smart Remote · HSR
+
+**基于 ESPHome + Home Assistant 的 3.5" 可移动全屋中控屏 · 固件 1.0 / 2.0**
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![MCU: ESP32-S3 N16R8](https://img.shields.io/badge/MCU-ESP32--S3%20N16R8-red.svg)](https://www.espressif.com/en/products/socs/esp32-s3)
+[![Framework: ESPHome](https://img.shields.io/badge/Framework-ESPHome-1f8a70.svg)](https://esphome.io)
+[![Display: ST7796S 3.5"](https://img.shields.io/badge/Display-ST7796S%203.5%22-orange.svg)]()
 
 一台自己攒的 **3.5 英寸可移动全屋中控屏**：ESP32-S3 N16R8 + ST7796S SPI 屏 + FT6336U 触摸 + MAX98357A 功放 + 天问 ASR-PRO 离线语音 + IP5407 锂电供电，跑 ESPHome + LVGL 9，直连 Home Assistant。
+
+</div>
 
 > **第一次来？根目录只有两个文件夹：`hsr/` 是固件 1.0，`hmp-lb01/` 是固件 2.0。两版共用同一块硬件，选一个版本照着对应 README 做即可。**
 
