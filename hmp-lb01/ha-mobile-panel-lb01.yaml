@@ -17,7 +17,7 @@
 #     UI 按钮按运行时 <root>/state/set 发（<root>=esphome/ha-mobile-panel-lb01-<mac6>），HA 侧控制桥订阅 esphome/+/state/set
 #   UI：页面 YAML 见 ha_mobile_panel_lb01/ui_ha_mobile_panel_lb01/；
 #     资源见 ha_mobile_panel_lb01/assets/、fonts/、sounds/
-#   ★ 固件版本：v2.0.0-R4（与 HMP v2.0.0-R4 同号：日志主题分离 + 车位空闲改灰 + 30 槽通知），见 project.version
+#   ★ 固件版本：v2.0.0-R5（与 HMP v2.0.0-R5 同号：显示冻结修复 + 语音唤醒清抑制标志 + 反馈音错峰），见 project.version
 #   HA 侧配套包见 ha_mobile_panel_lb01/ha/，实体清单集中在 hmp_lb01_display_push.yaml 的 SLOT 表
 #   目录约定：本主配置位于 esphome 根目录，其余全部位于 ha_mobile_panel_lb01/ 下
 # ==========================================================
@@ -68,9 +68,9 @@ esphome:
   project:
     # ESPHome 2026.12：project.name 必须为「命名空间.项目名」格式
     name: "hmp_lb01.ha_mobile_panel_lb01"
-    version: "v2.0.0-R4"
+    version: "v2.0.0-R5"
   # 2026.12 起 esphome: 不再支持 device_description，改用 comment（HA 设备信息展示）
-  comment: "HMP-LB01 v2.0.0-R4 · HSR 硬件 480x320 · ST7796S SPI · FT6336U · MAX98357A"
+  comment: "HMP-LB01 v2.0.0-R5 · HSR 硬件 480x320 · ST7796S SPI · FT6336U · MAX98357A"
   includes:
     - ha_mobile_panel_lb01/include/hmp_lb01_theme.h
     - ha_mobile_panel_lb01/include/hmp_lb01_notify_store.h
@@ -1419,10 +1419,6 @@ uart:
     stop_bits: 1
 
 sensor:
-  - platform: debug
-    loop_time:
-      id: hmp_loop_time
-      name: "Loop Time"
   - platform: uptime
     id: hmp_uptime
     name: "Uptime"
@@ -1472,8 +1468,6 @@ text_sensor:
     ssid:
       id: hmp_wifi_ssid
       name: "WiFi SSID"
-    bssid:
-      name: "WiFi BSSID"
   # ASR-PRO 串口指令（按行收，\r 行尾）。internal 不走 Native API；
   #   指令统一发 MQTT <root>/state/asr（<root>=esphome/ha-mobile-panel-lb01-<mac6>），HA 侧建 MQTT 实体
   #   sensor.ha_mobile_panel_mqtt_asr_cmd，NR / 自动化只订阅这一个数据源（与 HPH 1.0 一致）
@@ -1823,6 +1817,9 @@ script:
                 ack: 'asr'
       # --- 唤醒词：点亮屏幕（兼容 asrpro:listening 与 LISTEN）---
       #   ding 已由上面的「非 idle 行统一反馈」处理，这里只负责亮屏
+      #   语音/远程唤醒不是触摸按压，先清 hmp_wake_suppress；否则残留的
+      #   抑制标志会让 wake_screen 跳过 lvgl.resume，熄屏时的 lvgl.pause
+      #   残留 → 背光亮但画面停刷。与通知唤醒分支处理保持一致。
       - if:
           condition:
             lambda: 'return id(hmp_wake_voice) && (asrtext == "LISTEN" || asrtext.find("LISTEN") != std::string::npos || asrtext.find("listening") != std::string::npos);'
@@ -1831,6 +1828,7 @@ script:
                 condition:
                   lambda: 'return (id(hmp_screen_off) || id(hmp_standby)) && id(lvgl_ready);'
                 then:
+                  - globals.set: {id: hmp_wake_suppress, value: 'false'}
                   - script.execute: wake_screen
       # --- 切页（熄屏时先唤醒再切）---
       - if:
