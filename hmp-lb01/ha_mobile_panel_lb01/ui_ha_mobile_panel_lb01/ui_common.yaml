@@ -12,6 +12,23 @@
 interval:
   - interval: 1s
     then:
+      # ---------- LVGL 暂停守护（显示刷新自愈） ----------
+      # lvgl.pause 会让 LvglComponent::loop() 直接 return、不再跑 lv_timer_handler()，
+      # 表现为「背光亮、语音/串口有响应，但画面完全不刷新」。触摸唤醒路径下
+      # hmp_wake_suppress 需等 on_release 才清；若抬手事件因 TDDI 幽灵连点锁定等
+      # 原因丢失，LVGL 会永久停在 pause，只能等 task watchdog 复位才恢复。
+      # 这里在非熄屏状态下 2s 兜底：清抑制标志并强制 resume（幂等，不产生点击）。
+      - if:
+          condition:
+            lambda: 'return id(lvgl_ready) && !id(hmp_screen_off) && (millis() - id(hmp_last_touch_ms) > 2000);'
+          then:
+            - if:
+                condition:
+                  lvgl.is_paused:
+                then:
+                  - lambda: 'ESP_LOGW("hmp_ui", "LVGL paused while screen on, auto-resume");'
+                  - globals.set: {id: hmp_wake_suppress, value: 'false'}
+                  - lvgl.resume:
       - if:
           condition:
             lambda: 'return id(lvgl_ready) && !id(hmp_screen_off);'

@@ -23,6 +23,11 @@ class UartReadLineTextSensor : public Component, public uart::UARTDevice, public
           this->buffer_[this->pos_] = '\0';
           this->publish_state(std::string(this->buffer_));
           this->pos_ = 0;
+          // publish_state 会同步触发 ASR 调度脚本（MQTT 上报 / 提示音 / 唤醒亮屏 /
+          // LVGL 切页）。ASR-PRO 在 listening 期间可能连发多行，若在同一个 loop()
+          // 里串行跑完所有重活，主循环会被长时间占用（实测 loop_time 冲到 3250ms，
+          // 触发 task watchdog）。一次 loop 只投递一行，剩余字节下一轮继续。
+          break;
         }
       } else if (c >= 0x20 || c == '\t') {
         if (this->pos_ < sizeof(this->buffer_) - 1)
