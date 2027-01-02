@@ -21,12 +21,12 @@ script:
                 id: notify_title_label
                 text: !lambda |-
                   if (ns_notify::count == 0) return std::string("暂无消息");
-                  return ns_notify::at(ns_notify::view).title;
+                  return ns_notify::to_std(ns_notify::at(ns_notify::view).title);
             - lvgl.label.update:
                 id: notify_body_label
                 text: !lambda |-
                   if (ns_notify::count == 0) return std::string("");
-                  return ns_notify::at(ns_notify::view).msg;
+                  return ns_notify::to_std(ns_notify::at(ns_notify::view).msg);
             # 换成新的一条通知后，正文滚动复位到顶部
             - lambda: 'lv_obj_scroll_to_y(id(notify_body_scroll), 0, LV_ANIM_OFF);'
             # 收到时间（标题行右侧）：按当前通知的 ts 格式化 MM-DD HH:MM，无时间戳显示空

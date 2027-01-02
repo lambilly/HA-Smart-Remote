@@ -17,13 +17,55 @@
 #include <string>
 #include <vector>
 
+// 2027-01-01：internal/DMA heap 根因修复 —— 通知正文不再常驻内部 SRAM
+//   30 槽 × 最长 3.5KB（最坏约 105KB）+ 反复覆盖造成的碎片，是 internal
+//   heap 被侵蚀的主要来源之一。槽内字符串改为优先从 8MB octal PSRAM 分配，
+//   internal 只留给 DMA / FreeRTOS / WiFi；PSRAM 不足时才回退 internal。
+//   非 ESP32 构建（纯语法检查）退回普通 std::string。
+#ifdef USE_ESP32
+#include <cstdlib>
+#include <esp_heap_caps.h>
+
+template<class T> struct HmpPsramAlloc {
+  using value_type = T;
+  HmpPsramAlloc() = default;
+  template<class U> HmpPsramAlloc(const HmpPsramAlloc<U> &) {}
+
+  T *allocate(std::size_t n) {
+    void *p = heap_caps_malloc_prefer(n * sizeof(T), 2,
+                                      MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+                                      MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (p == nullptr) p = heap_caps_malloc(n * sizeof(T), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (p == nullptr) abort();   // 8MB PSRAM + 512KB internal 全耗尽，系统已无法继续
+    return static_cast<T *>(p);
+  }
+  void deallocate(T *p, std::size_t) { free(p); }
+
+  template<class U> struct rebind { using other = HmpPsramAlloc<U>; };
+  bool operator==(const HmpPsramAlloc &) const { return true; }
+  bool operator!=(const HmpPsramAlloc &) const { return false; }
+};
+
+using HmpText = std::basic_string<char, std::char_traits<char>, HmpPsramAlloc<char>>;
+#else
+using HmpText = std::string;
+#endif
+
+static inline bool text_eq(const HmpText &a, const std::string &b) {
+  return a.size() == b.size() && (b.empty() || std::memcmp(a.data(), b.data(), b.size()) == 0);
+}
+
 #include "hmp_lb01_charset.h"   // 自动生成的字形码表（.workbuddy/gen_charset_h.py）
 
 namespace ns_notify {
 
+// 页面 lambda 返回 ESPHome 需要的 std::string（HmpText -> std::string 一次短时拷贝）
+//   放在 ns_notify 内，与 page_notify.yaml 的 ns_notify::to_std(...) 调用一致
+static inline std::string to_std(const HmpText &s) { return std::string(s.data(), s.size()); }
+
 struct Slot {
-  std::string title;
-  std::string msg;
+  HmpText title;
+  HmpText msg;
   uint32_t ts = 0;
   bool read = false;   // 已读标记：翻看过的条才消未读，来回翻不重复减
 };
@@ -419,12 +461,12 @@ static void push(const std::string &title, const std::string &msg, uint32_t ts) 
   //   改为遍历全部有效槽，只要标题+正文相同就视作同一条，直接跳过。
   for (int k = 0; k < count; k++) {
     const Slot &old = slots[((head - 1 - k) % CAP + CAP) % CAP];
-    if (old.title == t && old.msg == b) return;
+    if (text_eq(old.title, t) && text_eq(old.msg, b)) return;
   }
 
   Slot &s = slots[head];
-  s.title = t;
-  s.msg = b;
+  s.title.assign(t.data(), t.size());
+  s.msg.assign(b.data(), b.size());
   s.ts = tt;
   s.read = false;      // 槽位复用，必须清掉上一条的已读标记
   head = (head + 1) % CAP;

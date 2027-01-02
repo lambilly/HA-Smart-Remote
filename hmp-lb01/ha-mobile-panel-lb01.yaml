@@ -17,7 +17,7 @@
 #     UI 按钮按运行时 <root>/state/set 发（<root>=esphome/ha-mobile-panel-lb01-<mac6>），HA 侧控制桥订阅 esphome/+/state/set
 #   UI：页面 YAML 见 ha_mobile_panel_lb01/ui_ha_mobile_panel_lb01/；
 #     资源见 ha_mobile_panel_lb01/assets/、fonts/、sounds/
-#   ★ 固件版本：v2.0.0-R3（与 HMP v2.0.0-R3 同号：日志主题分离 + 车位空闲改灰 + 30 槽通知），见 project.version
+#   ★ 固件版本：v2.0.0-R4（与 HMP v2.0.0-R4 同号：日志主题分离 + 车位空闲改灰 + 30 槽通知），见 project.version
 #   HA 侧配套包见 ha_mobile_panel_lb01/ha/，实体清单集中在 hmp_lb01_display_push.yaml 的 SLOT 表
 #   目录约定：本主配置位于 esphome 根目录，其余全部位于 ha_mobile_panel_lb01/ 下
 # ==========================================================
@@ -28,7 +28,7 @@ external_components:
   - source:
       type: local
       path: ha_mobile_panel_lb01/components
-    components: [uart_read_line_sensor]
+    components: [uart_read_line_sensor, hmp_warn_fix]
 
 substitutions:
   # R68：主题仅作编译期默认占位；运行时由 hmp::mqtt_topic() 按 NVS 中的 <mac6> 生成，
@@ -56,6 +56,9 @@ packages:
   ui_common: !include ha_mobile_panel_lb01/ui_ha_mobile_panel_lb01/ui_common.yaml
   standby_refresh: !include ha_mobile_panel_lb01/ui_ha_mobile_panel_lb01/standby_refresh.yaml
 
+# 外部组件：精准消除 esphome__micro-opus 上游 -Wmaybe-uninitialized 告警（见 components/hmp_warn_fix）
+hmp_warn_fix: {}
+
 font: !include ha_mobile_panel_lb01/ui_ha_mobile_panel_lb01/fonts.yaml
 
 esphome:
@@ -65,9 +68,9 @@ esphome:
   project:
     # ESPHome 2026.12：project.name 必须为「命名空间.项目名」格式
     name: "hmp_lb01.ha_mobile_panel_lb01"
-    version: "v2.0.0-R3"
+    version: "v2.0.0-R4"
   # 2026.12 起 esphome: 不再支持 device_description，改用 comment（HA 设备信息展示）
-  comment: "HMP-LB01 v2.0.0-R3 · HSR 硬件 480x320 · ST7796S SPI · FT6336U · MAX98357A"
+  comment: "HMP-LB01 v2.0.0-R4 · HSR 硬件 480x320 · ST7796S SPI · FT6336U · MAX98357A"
   includes:
     - ha_mobile_panel_lb01/include/hmp_lb01_theme.h
     - ha_mobile_panel_lb01/include/hmp_lb01_notify_store.h
@@ -200,6 +203,7 @@ ota:
 wifi:
   # 不预置家里 WiFi 账号和密码：首次开机进配网热点，按屏幕引导页填入并保存至设备 NVS
   power_save_mode: light
+  # 2027-01-01 已回滚 use_psram（与 HMP 同步，避免 PSRAM 迁移的 SPI DMA 风险）
   # WiFi 连接状态：驱动首页 WIFI 图标（连接=实心 wifi，断开=画线 wifi-off）
   on_connect:
     # 仅记录 WiFi 连接状态；未 HA 采用前不置 hmp_adopted、不切页，始终留在首次接入引导页
@@ -549,7 +553,7 @@ mqtt:
 
   on_message:
     # ---------- 下行：通知（QoS1，不 retain）----------
-    # 载荷支持 JSON {title,message,ts}，也支持纯文本；入库走 8 槽环形缓冲
+    # 载荷支持 JSON {title,message,ts}，也支持纯文本；入库走 30 槽环形缓冲
     - topic: esphome/+/cmd/notify
       qos: 1
       then:
@@ -1556,6 +1560,52 @@ switch:
     # 默认打开且重启保持（不写 restore_mode 时 template switch 重启一律回 OFF）
     restore_mode: ALWAYS_ON
 interval:
+  # internal/DMA heap watchdog (power plug/unplug or long uptime can exhaust
+  #   internal heap; i2s_audio.speaker then fails 'allocate DMA buffer' every
+  #   second, killing audio/UI response and wasting battery).
+  #   30s poll: <root>/state/mem every 30s (tiny JSON on existing MQTT link);
+  #   log only when low (<16KB) or every 10th sample (5min) to save standby power;
+  #   reboot after 2 consecutive samples with DMA free < 6 KB or largest internal
+  #   block < 4 KB (60s). Normal fragmentation drops largest to 7-10 KB while DMA
+  #   stays 14-19 KB; the real i2s_alloc_dma_desc failure occurs at DMA 3.9-4.3 KB,
+  #   so DMA is the reliable trigger and largest < 4 KB is only a fallback.
+  - interval: 30s
+    then:
+      - lambda: |-
+          static uint8_t low_streak = 0;
+          static uint8_t tick = 0;
+          const uint32_t free_int = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+          const uint32_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+          const uint32_t free_dma = heap_caps_get_free_size(MALLOC_CAP_DMA);
+          const bool low = largest < 16384;
+          const bool crit = largest < 4096 || free_dma < 6144;
+          if (low || crit || ++tick >= 10) {
+            tick = 0;
+            ESP_LOGI("hmp_mem", "internal_free=%u largest=%u dma_free=%u",
+                     (unsigned) free_int, (unsigned) largest, (unsigned) free_dma);
+          }
+          if (crit) {
+            if (++low_streak >= 2) {
+              ESP_LOGE("hmp_mem", "Internal/DMA heap exhausted (largest=%u, dma=%u), rebooting",
+                       (unsigned) largest, (unsigned) free_dma);
+              App.reboot();
+            }
+          } else {
+            low_streak = 0;
+          }
+      - mqtt.publish:
+          topic: !lambda 'return hmp::mqtt_topic("state/mem");'
+          qos: 1
+          payload: !lambda |-
+            char b[224];
+            snprintf(b, sizeof(b),
+                     R"({"free":%u,"largest":%u,"dma":%u,"dma_min":%u,"psram":%u})",
+                     (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                     (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+                     (unsigned) heap_caps_get_free_size(MALLOC_CAP_DMA),
+                     (unsigned) heap_caps_get_minimum_free_size(MALLOC_CAP_DMA),
+                     (unsigned) heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+            return std::string(b);
   # 心跳：30s 无消息即判离线（HA 侧 online 包据此刷新）
   #   固定 payload=1，纯心跳脉冲；内存观察走 debug sensor 的 Free Heap 实体
   - interval: 30s
@@ -1621,10 +1671,12 @@ script:
           id(hmp_prev_screen) = cur;
           id(hmp_standby) = true;
           id(hmp_standby_ms) = millis();
-          // R42 用户要求：待机屏保不压暗背光，保持系统当前亮度（不再乘 25%）
+          // 待机屏保按系统亮度 75% 降亮（2027-01-01 用户要求，省电）；
+          //   hmp_saved_brightness 保持原值，唤醒时由 wake_screen 全额恢复。
       - script.execute: hmp_apply_wallpaper
       - script.execute: hmp_apply_theme
       - script.execute: hmp_apply_cards
+      - script.execute: hmp_apply_brightness
       - if:
           condition:
             lambda: 'return id(hmp_adopted);'
@@ -1636,8 +1688,8 @@ script:
     mode: single
     then:
       - lambda: |-
-          // hmp_saved_brightness 由 hmp_apply_brightness 维护（含夜间系数），待机不再改动背光，
-          // 仅在真正熄屏时关背光、唤醒时按 hmp_saved_brightness 恢复。
+          // hmp_saved_brightness 由 hmp_apply_brightness 维护（含夜间系数，不含待机 75% 系数），
+          // 进入屏保时降亮 75%，真正熄屏时关背光，唤醒按 hmp_saved_brightness 全额恢复。
           id(hmp_standby) = false;
           id(hmp_screen_off) = true;
       # 熄屏时暂停 LVGL 输入：touch_pressed_ = !is_paused() && 有触点 → 恒 false，

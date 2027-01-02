@@ -78,12 +78,12 @@
       <div class="toast" id="toast"></div>
     </div>
   </div>
-  <div class="cap">HMP-LB01 硬件 UI 1:1 模拟 · 480×320 | v2.0.0-R3 · 20261231-R3 | 点击屏幕交互</div>
+  <div class="cap">HMP-LB01 硬件 UI 1:1 模拟 · 480×320 | v2.0.0-R4 · 20270101-R4 | 点击屏幕交互</div>
 </div>
 
 <aside class="side">
   <h1>HMP 烧录屏 · 硬件 UI 模拟</h1>
-  <div class="sub">D:/HA Mobile Panel · 480×320 · 固件 <span id="fwver">v2.0.0 · 20261231-R3</span> · 数据为演示值</div>
+  <div class="sub">D:/HA Mobile Panel · 480×320 · 固件 <span id="fwver">v2.0.0 · 20270101-R4</span> · 数据为演示值</div>
   <h3>快速跳页</h3>
   <div class="jump" id="jump"></div>
   <h3>状态演示</h3>
@@ -100,6 +100,7 @@
 <script>
 /* ================= 数据（生成器注入） ================= */
 const FONTS = {"ui_font_small":{"s":12,"mdi":0},"ui_font_medium":{"s":16,"mdi":0},"ui_font_large":{"s":20,"mdi":0},"ui_font_song_sm":{"s":16,"mdi":0},"ui_font_notify":{"s":12,"mdi":0},"ui_font_xlarge":{"s":32,"mdi":0},"ui_font_temp_mid":{"s":48,"mdi":0},"ui_font_home_time":{"s":64,"mdi":0},"mdi_icons":{"s":20,"mdi":1},"mdi_icons_12":{"s":12,"mdi":1},"mdi_icons_19":{"s":19,"mdi":1},"mdi_icons_21":{"s":21,"mdi":1},"mdi_icons_28":{"s":36,"mdi":1},"mdi_icons_36":{"s":36,"mdi":1},"mdi_icons_44":{"s":44,"mdi":1},"mdi_icons_72":{"s":72,"mdi":1},"ui_font_wx":{"s":24,"mdi":0}};
+FONTS.ui_font_home_time = {s:64, mdi:0};   // 补：parse_fonts 回退基线字体表时缺首页大时钟 64px
 FONTS.mdi_icons_28 = {s:36, mdi:1};      // 就近对齐 36
 // 音乐页整体按 480 设计稿 ×1.5 后 scale(2/3) 适配 480×320：字体同步 ×1.5 才能与固件 320 坐标同字号
 FONTS.v2_large    = {s:30,  mdi:0};    // 固件 ui_font_large 20px
@@ -182,7 +183,7 @@ const ROOMS = {"N":["客厅灯","灯带","筒灯","电视灯","橱柜灯","过�
   R.OFF.splice(0,6, 0,6,12,18,21,24);
   R.CNT.splice(0,6, 6,6,6,3,3,3);
 })();
-const FW_VERSION = 'v2.0.0 · 20261231-R3';   // 固件版本标识（对应 HCP 设置页「固件版本」行）
+const FW_VERSION = 'v2.0.0 · 20270101-R4';   // 固件版本标识（对应 HCP 设置页「固件版本」行）
 let homeV2On = !/[?&]home=v1/.test(location.search);   // 首页 v2 改版（仅模拟器；?home=v1 看旧版）
 
 /* ================= 基础工具 ================= */
@@ -343,7 +344,7 @@ const HOME_V2 = (() => {
       {t: 'label', id: 'home_lunar_label', text: '农历冬月十九', align: 'TOP_LEFT', x: 44, y: 76, font: 'ui_font_medium', color: '#93A9C4'}
     ]},
     // ---- 天气组合：无外围容器，垂直居中（与固件 home_weather_group 同源）----
-    {t: 'obj', id: 'home_weather_group', x: 286, y: 48, w: 188, h: 122, bgo: 0, bw: 0, radius: 0, k: [
+    {t: 'obj', id: 'home_weather_group', x: 286, y: 38, w: 188, h: 122, bgo: 0, bw: 0, radius: 0, k: [
       // R25：模拟器 CSS 行盒比固件低约 2px（文本墨迹偏高），故图标 y=-20 与固件 y=-18 视觉等价
       {t: 'label', id: 'home_weather_icon', text: '\u{F0599}', align: 'LEFT_MID', x: 6, y: -20, font: 'mdi_icons_72', color: '#FFD54F'},
       {t: 'label', id: 'home_weather_temp', text: '18℃', align: 'TOP_LEFT', x: 82, y: 5, w: 90, lm: 'CLIP', font: 'ui_font_large', color: '#FFFFFF'},
@@ -729,7 +730,7 @@ const PAGE_V2 = (() => {
   // 系统信息（HCP 设备 / 网络 / 维护按钮）
   const sysRows=[['\u{F0004}','设备名称','sys_dev_name','HA移动面板'],
     ['\u{F02FD}','设备 ID','sys_dev_id','ha-mobile-panel-lb01-xxxxxx'],
-    ['\u{F061A}','固件版本','sys_fw_ver','v2.0.0 · 20261231-R3']];
+    ['\u{F061A}','固件版本','sys_fw_ver','v2.0.0 · 20270101-R4']];
   out['settings_system'] = [
     ...SET_HDR('系统信息','settings_system_datetime'), GRP_AT('设备',58),
     SET_CARD(58,82,sysRows.flatMap(([ic,lb,id,v],i)=>[

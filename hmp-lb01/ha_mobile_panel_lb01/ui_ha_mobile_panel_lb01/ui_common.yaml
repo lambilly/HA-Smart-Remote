@@ -14,7 +14,7 @@ interval:
     then:
       - if:
           condition:
-            lambda: 'return id(lvgl_ready);'
+            lambda: 'return id(lvgl_ready) && !id(hmp_screen_off);'
           then:
             # ---------- 天气英文→中文兜底映射（纯计算，不碰 LVGL） ----------
             - lambda: |-

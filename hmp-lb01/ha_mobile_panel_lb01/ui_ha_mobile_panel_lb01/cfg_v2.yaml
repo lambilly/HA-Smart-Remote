@@ -385,7 +385,8 @@ script:
           }
 
   # 亮度：唯一真源为 hmp_brightness（设定值 0-100），夜间模式按 75% 降亮；
-  #   计算结果 f 为实际背光，同步保存到 hmp_saved_brightness（开机/唤醒恢复用）
+  #   待机屏保再按 75% 降亮（2027-01-01 用户要求，省电）；熄屏时只更新数值不点亮背光。
+  #   hmp_saved_brightness 保存「未乘待机系数」的实际背光，供开机/唤醒全额恢复用
   - id: hmp_apply_brightness
     then:
       - lambda: |-
@@ -394,9 +395,14 @@ script:
           if (f < 0.05f) f = 0.05f;
           if (f > 1.0f) f = 1.0f;
           id(hmp_saved_brightness) = f;
-          auto call = id(lcd_backlight).make_call();
-          call.set_brightness(f);
-          call.perform();
+          float out = f;
+          if (id(hmp_standby)) out *= 0.75f;
+          if (out < 0.05f) out = 0.05f;
+          if (!id(hmp_screen_off)) {
+            auto call = id(lcd_backlight).make_call();
+            call.set_brightness(out);
+            call.perform();
+          }
           // 同步内部 Brightness number（仅值不同时回写，避免 set_action 递归）
           if (fabsf(id(hmp_brightness_num).state - (float) id(hmp_brightness)) > 0.5f) {
             auto bcall = id(hmp_brightness_num).make_call();

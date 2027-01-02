@@ -21,6 +21,19 @@ esp32:
   flash_size: 16MB
   framework:
     type: esp-idf
+    # 2027-01-01：internal/DMA heap 侵蚀根因修复（只改 ESP-IDF 堆策略，不动 WiFi/BSS 归属）
+    #   RESERVE_INTERNAL 32KB→64KB：常规 malloc 在 internal 空闲接近 64KB 时即转 PSRAM，
+    #     给 ST77922 QSPI / I2S / GDMA 留足 DMA 专属池，避免 free_dma 跌到 6.6KB 后
+    #     i2s_alloc_dma_desc 每秒失败、音频/触摸假死并触发看门狗反复自愈重启。
+    #   ALWAYSINTERNAL 16KB→4KB：>4KB 的常规对象（通知正文、大型 JSON 等）走 PSRAM。
+    #   与 22:17 失败组合的区别：不启用 ALLOW_BSS_SEG_EXTERNAL_MEMORY、不启用
+    #   wifi.use_psram，WiFi/LwIP/net80211 的 BSS 与缓冲仍留在 internal，规避 SPI DMA 0x101。
+    sdkconfig_options:
+      CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL: "65536"
+      CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL: "4096"
+    # 2027-01-01 22:59 回滚 PSRAM 迁移（与 HMP 同步）：HMP 启用后 ST77922 QSPI
+    # 显示 SPI DMA 返回 0x101(ESP_ERR_NO_MEM)、画面与触摸失效并触发看门狗重启；
+    # 恢复 ESP-IDF 5.5.6 默认 internal 分配（LVGL 缓冲仍在 PSRAM）。
 
 psram:
   mode: octal

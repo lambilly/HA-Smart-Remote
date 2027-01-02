@@ -88,7 +88,7 @@ script:
             lv_label_set_text(id(sys_dev_name), sdev.c_str());
             lv_label_set_text(id(sys_dev_id), sid.c_str());
           }
-          const std::string fw = "v2.0.0 \xC2\xB7 20261231-R3";
+          const std::string fw = "v2.0.0 \xC2\xB7 20270101-R4";
           if (fw != last_fw) { last_fw = fw; lv_label_set_text(id(sys_fw_ver), fw.c_str()); }
           const std::string &ssid = id(hmp_wifi_ssid).state;
           const std::string s_ssid = ssid.empty() ? "--" : ssid;
@@ -2179,7 +2179,7 @@ lvgl:
                   align: RIGHT_MID
                   text_font: ui_font_medium
                   text_color: 0xFFFFFF
-                  text: "v2.0.0 \xC2\xB7 20261231-R3"
+                  text: "v2.0.0 \xC2\xB7 20270101-R4"
         - label:
             text: "网络"
             align: TOP_LEFT
