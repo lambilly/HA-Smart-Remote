@@ -27,7 +27,7 @@
 | MQTT 根 | `esphome/ha-mobile-panel-lb01-<mac6>` | 下行 `cmd/*`、上行 `state/*` |
 | HA 发现前缀 | `hmp_lb01_mqtt_<mac6>_*` / `hmp_lb01_panel_*` | 自动在 HA 生成在线/心跳/音量等实体 |
 
-`<mac6>` = 这块板子 **MAC 地址后 6 位小写十六进制**，例如 `97db28`。查法三选一：
+`<mac6>` = 这块板子 **MAC 地址后 6 位小写十六进制**，例如 `a1b2c3`。查法三选一：
 1. 屏上「设置 → 硬件信息」末行直接显示 MAC 与设备编号；
 2. 配网热点名 `HMP-LB01 Hotspot xxxxxx` 的 `xxxxxx`；
 3. HA → 设置 → 应用 → ESPHome → 对应设备 → 查看日志/MAC。
