@@ -173,6 +173,7 @@ hmp-lb01/
     secrets.yaml.example             密钥模板
   docs/                              硬件说明、通知链路、页面截图
   preview/index.html                 1:1 浏览器 UI 模拟器
+  release/README.md                  成品固件版本 / 大小 / MD5 记录与刷机说明（bin 含内嵌凭据，不入库）
 ```
 
 UI 与全局 ID 沿用 `hmp_*` 命名以与 HMP 2.0.0 同源；硬件差异全部收敛在 `board_hmp_lb01.yaml` 与主配置；HA 包 ID / 事件名统一 `hmp_lb01_` 前缀。
